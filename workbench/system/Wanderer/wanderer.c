@@ -694,6 +694,7 @@ D(bug("[Wanderer] %s: ICONWINDOW_ACTION_OPEN: offset = %d, buf = %s\n", __func__
 
         dropevent->drop_Mode = (ULONG)XGET(prefs, MUIA_IconWindow_IconDropMode);
         {
+asm("int3");
             wandererCopyProcess = CreateNewProcTags(
                                 NP_Entry,       (IPTR)Wanderer__Func_CopyDropEntries,
                                 NP_Name,        (IPTR)wand_copyprocnamestr,
@@ -3532,7 +3533,7 @@ D(bug("[Wanderer] %s() ##\n[Wanderer] %s: Creating 'Workbench' Window..\n", __fu
     {
 D(bug("[Wanderer] %s: Workbench Window Obj @ %x\n", __func__, data->wd_WorkbenchWindow));
 
-        Detach();
+//        Detach();
 
 D(bug("[Wanderer] %s: Really handing control to Zune ..\n", __func__));
 
@@ -3960,7 +3961,7 @@ D(bug("[Wanderer]: %s()\n", __func__));
 
     if ((isWorkbenchWindow = (message->drawer == NULL ? TRUE : FALSE)))
     {
-        useBackdrop = data->wd_Option_BackDropMode;
+//        useBackdrop = data->wd_Option_BackDropMode; //temporarily disable to get window name
     }
 
     TAG_IconWindow_Drawer = isWorkbenchWindow ? TAG_IGNORE : MUIA_IconWindow_Location;
