@@ -518,7 +518,7 @@ int __copy_fdarray(fdesc ***__src_fd_array, int fd_slots)
     return 1;
 }
 
-int __init_fd(struct CrtIntBase *CrtBase)
+int __handle_exec_parent_scenario(struct CrtIntBase *CrtBase)
 {
     struct PosixCIntBase *PosixCBase = CrtBase->PosixCBase;
     struct CrtProgCtx *ProgCtx = __aros_get_ProgCtx();
@@ -550,6 +550,16 @@ int __init_fd(struct CrtIntBase *CrtBase)
         PosixCBase->fd_array[L1(STDIN_FILENO)][L2(STDIN_FILENO)]->fcb->privflags |= _FCB_FLUSHONREAD;
         return res;
     }
+
+    return 0;
+}
+
+int __init_fd(struct CrtIntBase *CrtBase)
+{
+    struct PosixCIntBase *PosixCBase = CrtBase->PosixCBase;
+
+    if (__handle_exec_parent_scenario(CrtBase))
+        return 1;
     else
         return __init_stdfiles(PosixCBase);
 }
