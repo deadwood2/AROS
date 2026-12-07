@@ -26,7 +26,7 @@ int main(int argc, const char *argv[])
     fputs("CHILD\n", f);
     fclose(f);
 
-    return 0;
+    exit(0); // Pulls in __progonly_program_startup, needed for descriptor sharing support
 }
 
 void cleanup(void)
