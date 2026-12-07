@@ -517,7 +517,7 @@ static void __exec_do_regular(struct CrtProgCtx *ProgCtx, struct __exec_context 
         oldin = SelectInput(in->fcb->handle);
         inchanged = 1;
     }
-    if(out && in->fcb->handle != Output())
+    if(out && out->fcb->handle != Output())
     {
         oldout = SelectOutput(out->fcb->handle);
         outchanged = 1;
