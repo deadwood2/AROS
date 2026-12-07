@@ -22,6 +22,8 @@ void __progonly_program_startup_internal(struct CrtProgCtx *ProgCtx, jmp_buf exi
     *ProgCtx->exit_jmpbuf = *exitjmp;
 }
 
+int __handle_exec_parent_scenario();
+
 /*****************************************************************************
 
     NAME */
@@ -61,6 +63,10 @@ void __progonly_program_startup_internal(struct CrtProgCtx *ProgCtx, jmp_buf exi
 
 ******************************************************************************/
 {
+
+    /* This is the last moment when pre-existing ProgCtx can be accessed */
+    __handle_exec_parent_scenario();
+
     struct CrtProgCtx *ProgCtx = __aros_create_ProgCtx();
 
     D(bug("[CRT] %s: ProgCtx 0x%p\n", __func__, ProgCtx));

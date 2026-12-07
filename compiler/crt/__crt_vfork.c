@@ -164,20 +164,20 @@ LONG launcher()
     /*
         Create temporary context for this child
 
-        If child eventually __exec_do() into another binary, this contenxt will
+        If child eventually __exec_do() into another binary, this context will
         be overwritten. It is created however to carry over informtion into
-        process of opening library by child (see __fdesc/__init_fd)
+        process of program startup by child (see __fdesc/__handle_exec_parent_scenario)
     */
 
     ProgCtx = __aros_create_ProgCtx();
     udata->child_progctx = ProgCtx;
 
     /*
-        Child has not opened C library on its own. It will only
-        do this when __exec_do() into the binary. ProgCtx->libbase
-        is NULL. We create fake libbase here to carry over information
-        as well as be used for child code prior to exec*(). (child code
-        can for example manipulate file descriptors, example "gcc -pipe")
+        Child has not opened C library on its own. It will only do this when
+        __exec_do() into the binary. ProgCtx->libbase is NULL. We create fake
+        libbase here to carry over information as well as to be used for child
+        code prior to exec*(). (child code can for example manipulate file
+        descriptors between vfork() and exec(), example "gcc -pipe")
     */
 
     ProgCtx->libbase = (struct CrtIntBase *)AllocMem(sizeof(struct CrtIntBase), MEMF_PUBLIC);

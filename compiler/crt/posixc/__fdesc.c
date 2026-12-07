@@ -520,7 +520,7 @@ int __copy_fdarray(fdesc ***__src_fd_array, int fd_slots)
 
 int __handle_exec_parent_scenario(struct CrtIntBase *CrtBase)
 {
-    struct PosixCIntBase *PosixCBase = CrtBase->PosixCBase;
+    struct PosixCIntBase *PosixCBase = (struct PosixCIntBase *)__aros_getbase_PosixCBase();
     struct CrtProgCtx *ProgCtx = __aros_get_ProgCtx();
 
     /*
@@ -534,6 +534,32 @@ int __handle_exec_parent_scenario(struct CrtIntBase *CrtBase)
             a) Process executing exec() and having real libbase
             b) Child process created by vfork() and now executing exec()
             and having temporary ProgCtx and libbase
+
+        Additional complexity:
+
+        Binary might be opening a library that itself opens another copy
+        of crt.library. Copying of file descriptor must only happen to
+        crt.library base associated with binary. Otherwise file descriptors
+        will never be closed.
+
+        Example:
+            cc1 -> zstd.library -> crt.library (A)
+                -> crt.library (B)
+
+            'cc1' piping output to 'as' never closes it's output stream because
+            the descriptor is still opened with (A). 'as' hangs waiting for
+            EOF
+
+        To solve this, copying of descriptors is invoked from __progonly_program_startup
+        and not during library opening.
+
+        Notes:
+            - __progonly_program_startup is not called by every program using crt.library,
+            it depends on usage of certain functions (see crt/program)
+            - there is a window of execution between opening a library and calling
+            __progonly_program_startup, during which for example C++ static object
+            contructors are ran (CTOR/INIT arrays). If they code there opens a file,
+            it's descriptor will be overwritten during copying
     */
 
     if (ProgCtx && (ProgCtx->vforkflags & EXEC_PARENT))
@@ -558,10 +584,7 @@ int __init_fd(struct CrtIntBase *CrtBase)
 {
     struct PosixCIntBase *PosixCBase = CrtBase->PosixCBase;
 
-    if (__handle_exec_parent_scenario(CrtBase))
-        return 1;
-    else
-        return __init_stdfiles(PosixCBase);
+    return __init_stdfiles(PosixCBase);
 }
 
 void __exit_fd(struct CrtIntBase *CrtBase)
