@@ -518,6 +518,28 @@ int __copy_fdarray(fdesc ***__src_fd_array, int fd_slots)
     return 1;
 }
 
+static void __report_fdarray_overlap(fdesc ***__src_fd_array, int fd_slots)
+{
+    struct PosixCIntBase *PosixCBase =
+        (struct PosixCIntBase *)__aros_getbase_PosixCBase();
+    int i;
+
+    for(i = fd_slots - 1; i >= 0; i--)
+    {
+        if(__src_fd_array[L1(i)][L2(i)])
+        {
+            if (i >= PosixCBase->fd_slots)
+                continue; /* no overlap */
+
+            if (PosixCBase->fd_array[L1(i)][L2(i)])
+            {
+                if (i > 2) /* report for files "above" stderr */
+                    bug("WARNING: __handle_exec_parent_scenario closing files opened by program! fd = %d\n", i);
+            }
+        }
+    }
+}
+
 int __handle_exec_parent_scenario(struct CrtIntBase *CrtBase)
 {
     struct PosixCIntBase *PosixCBase = (struct PosixCIntBase *)__aros_getbase_PosixCBase();
@@ -566,9 +588,11 @@ int __handle_exec_parent_scenario(struct CrtIntBase *CrtBase)
     {
         /*  I'm EXEC_PARENT and executing this program through exec() and this program opened its
             own library base, so I need to copy file descriptors */
-        struct PosixCIntBase *copyfrom = NULL;
-        if (ProgCtx->libbase)
-            copyfrom = ProgCtx->libbase->PosixCBase;
+        struct PosixCIntBase *copyfrom = ProgCtx->libbase->PosixCBase;
+
+        __report_fdarray_overlap(copyfrom->fd_array, copyfrom->fd_slots);
+
+        /* Note: __getfdslot inside __copy_fdarray will close() any pre-existing overallaping fds */
 
         int res = __copy_fdarray(copyfrom->fd_array, copyfrom->fd_slots);
 
