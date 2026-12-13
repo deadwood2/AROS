@@ -231,17 +231,17 @@ Class *ZUNE_GetBuiltinClass(ClassID classid, struct Library * mb)
     if (!cl)
     {
         cl = ZUNE_MakeBuiltinClass(classid, mb);
-
-        if (cl)
-        {
-            ZUNE_AddBuiltinClass(cl, mb);
-
-            /* Increase the reference counter */
-            IPTR count = (IPTR)cl->cl_Dispatcher.h_Data;
-            count++;
-            cl->cl_Dispatcher.h_Data = (APTR)count;
-        }
+        if (cl) ZUNE_AddBuiltinClass(cl, mb);
     }
+
+    if (cl)
+    {
+        /* Increase the reference counter */
+        IPTR count = (IPTR)cl->cl_Dispatcher.h_Data;
+        count++;
+        cl->cl_Dispatcher.h_Data = (APTR)count;
+    }
+
 
     ReleaseSemaphore(&MUIMB(MUIMasterBase)->ZuneSemaphore);
 
