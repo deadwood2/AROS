@@ -237,9 +237,9 @@ Class *ZUNE_GetBuiltinClass(ClassID classid, struct Library * mb)
             ZUNE_AddBuiltinClass(cl, mb);
 
             /* Increase the reference counter */
-            char *count = cl->cl_Dispatcher.h_Data;
+            IPTR count = (IPTR)cl->cl_Dispatcher.h_Data;
             count++;
-            cl->cl_Dispatcher.h_Data = count;
+            cl->cl_Dispatcher.h_Data = (APTR)count;
         }
     }
 

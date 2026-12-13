@@ -53,7 +53,7 @@
     if (cl->cl_Flags & CLF_INLIST)
     {
         Class *super = cl->cl_Super;
-        char *count = (char *)cl->cl_Dispatcher.h_Data;
+        IPTR count = (IPTR)cl->cl_Dispatcher.h_Data;
 
         if (--count == 0)
         {
@@ -74,7 +74,7 @@
                 count++;
             }
         }
-        cl->cl_Dispatcher.h_Data = count;
+        cl->cl_Dispatcher.h_Data = (APTR)count;
 
         ReleaseSemaphore(&MUIMB(MUIMasterBase)->ZuneSemaphore);
     }
