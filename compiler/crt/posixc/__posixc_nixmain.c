@@ -182,10 +182,20 @@ BOOL clone_vars(struct MinList *old_vars)
     }
 
     *old_vars = me->pr_LocalVars;
-    me->pr_LocalVars = l;
 
-    l.mlh_Head->mln_Pred     = (struct MinNode *)&me->pr_LocalVars.mlh_Head;
-    l.mlh_TailPred->mln_Succ = (struct MinNode *)&me->pr_LocalVars.mlh_Tail;
+    if (IsListEmpty((struct List *)&l))
+    {
+        /* Nothing to link in: an empty list header refers to itself, so
+           the copy of one made here would refer to this stack frame.  */
+        NEWLIST(&me->pr_LocalVars);
+    }
+    else
+    {
+        me->pr_LocalVars = l;
+
+        l.mlh_Head->mln_Pred     = (struct MinNode *)&me->pr_LocalVars.mlh_Head;
+        l.mlh_TailPred->mln_Succ = (struct MinNode *)&me->pr_LocalVars.mlh_Tail;
+    }
 
     return TRUE;
 }
