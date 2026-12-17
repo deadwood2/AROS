@@ -477,11 +477,13 @@ LONG DoOpen(struct emulbase *emulbase, struct filehandle *fh, LONG access, LONG 
         r = emulbase->pdata.SysIFace->open(fh->hostname, flags, 0770);
         AROS_HOST_BARRIER
 
-        if (r < 0 && err_u2a(emulbase) == ERROR_WRITE_PROTECTED)
+        if (r < 0 && err_u2a(emulbase) == ERROR_WRITE_PROTECTED && !(flags & O_TRUNC))
         {
             /* Try again with read-only access. This is needed because AROS
              * FS handlers should only pay attention to R/W protection flags
-             * when the corresponding operation is attempted on the file */
+             * when the corresponding operation is attempted on the file.
+             * MODE_NEWFILE writes at once (it empties the file), so a file
+             * it may not write stays write protected */
             r = emulbase->pdata.SysIFace->open(fh->hostname, O_RDONLY, 0770);
             AROS_HOST_BARRIER
         }
