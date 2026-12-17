@@ -20,6 +20,10 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <sys/mman.h>
+#include <pthread.h>
+
+/* The two heaps below are shared by all tasks, which are threads here */
+static pthread_mutex_t nommu_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static struct MemHeader *mh31bit = NULL;
 #define SPACE32SIZE     (1 << 28) /* 256 MB */
@@ -71,6 +75,16 @@ APTR nommu_AllocMem(IPTR byteSize, ULONG flags, struct TraceLocation *loc, struc
 {
     APTR res = NULL;
 
+    if (!(flags & (MEMF_31BIT | MEMF_EXECUTABLE)))
+    {
+        res = malloc(byteSize);
+        if (res && (flags & MEMF_CLEAR))
+            memset(res, 0, byteSize);
+        return res;
+    }
+
+    pthread_mutex_lock(&nommu_lock);
+
     if ((flags & MEMF_31BIT) && mh31bit == NULL)
     {
         ULONG len = SPACE32SIZE;
@@ -95,16 +109,14 @@ APTR nommu_AllocMem(IPTR byteSize, ULONG flags, struct TraceLocation *loc, struc
     {
         res = stdAlloc(mh31bit, /*mhac_GetSysCtx(mh, SysBase)*/ NULL, byteSize, flags, loc, SysBase);
     }
-    else if (flags & MEMF_EXECUTABLE)
+    else
     {
         res = stdAlloc(mhExecutable, /*mhac_GetSysCtx(mh, SysBase)*/ NULL, byteSize, flags, loc, SysBase);
     }
-    else
-    {
-        res = malloc(byteSize);
-    }
 
-    if (flags & MEMF_CLEAR)
+    pthread_mutex_unlock(&nommu_lock);
+
+    if (res && (flags & MEMF_CLEAR))
         memset(res, 0, byteSize);
 
     return res;
@@ -118,18 +130,20 @@ APTR nommu_AllocAbs(APTR location, IPTR byteSize, struct ExecBase *SysBase)
 
 void nommu_FreeMem(APTR memoryBlock, IPTR byteSize, struct TraceLocation *loc, struct ExecBase *SysBase)
 {
-    if (memoryBlock >= (APTR)mh31bit && memoryBlock < (APTR)mh31bit + SPACE32SIZE)
-    {
-        stdDealloc(mh31bit, NULL /*mhac_GetSysCtx(mh, SysBase)*/, memoryBlock, byteSize, loc, SysBase);
-    }
-    else if (memoryBlock >= (APTR)mhExecutable && memoryBlock < (APTR)mhExecutable + SPACEEXESIZE)
-    {
-        stdDealloc(mhExecutable, NULL /*mhac_GetSysCtx(mh, SysBase)*/, memoryBlock, byteSize, loc, SysBase);
-    }
-    else
-    {
+    struct MemHeader *heap = NULL;
+
+    /* Another task may still be initialising either heap. */
+    pthread_mutex_lock(&nommu_lock);
+    if (mh31bit && memoryBlock >= (APTR)mh31bit && memoryBlock < (APTR)mh31bit + SPACE32SIZE)
+        heap = mh31bit;
+    else if (mhExecutable && memoryBlock >= (APTR)mhExecutable && memoryBlock < (APTR)mhExecutable + SPACEEXESIZE)
+        heap = mhExecutable;
+    if (heap)
+        stdDealloc(heap, NULL, memoryBlock, byteSize, loc, SysBase);
+    pthread_mutex_unlock(&nommu_lock);
+
+    if (!heap)
         free(memoryBlock);
-    }
 }
 
 IPTR nommu_AvailMem(ULONG attributes, struct ExecBase *SysBase)
