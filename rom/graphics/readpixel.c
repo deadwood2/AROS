@@ -72,13 +72,18 @@ static LONG pix_read_lut8(APTR prlr_data, OOP_Object *bm, OOP_Object *gc,
     struct prlut8_render_data prlrd;
     LONG                       ret;
 
-    HIDDT_PixelLUT pixlut = { AROS_PALETTE_SIZE, HIDD_BM_PIXTAB(rp->BitMap) };
+    HIDDT_PixelLUT pixlut;
 
     FIX_GFXCOORD(x);
     FIX_GFXCOORD(y);
 
+    /* Only a HIDD bitmap has a pixel table; a planar BitMap ends before it */
     if (IS_HIDD_BM(rp->BitMap))
+    {
+        pixlut.entries = AROS_PALETTE_SIZE;
+        pixlut.pixels  = HIDD_BM_PIXTAB(rp->BitMap);
         prlrd.pixlut = &pixlut;
+    }
     else
         prlrd.pixlut = NULL;
 
