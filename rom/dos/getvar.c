@@ -226,8 +226,12 @@ static LONG getvar_from(const char *name, const char *volume, STRPTR buffer, LON
         }
         else
         {
+            LONG error = IoErr();
+
             D(bug("GetVar: can't find size\n"));
 
+            Close(file);
+            SetIoErr(error);
             return -1;
         }
 
