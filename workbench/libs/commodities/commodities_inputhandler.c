@@ -82,7 +82,16 @@ AROS_UFH2(struct InputEvent *, CxTree,
         return NULL;
     }
 
-    ObtainSemaphore(&CxBase->cx_SignalSemaphore);
+    /*
+     * Never wait here: RemoveCxObj() holds this semaphore while it removes
+     * the handler with DoIO() to input.device, so a handler waiting for it
+     * would stop input.device for good. Events that arrive meanwhile pass
+     * unfiltered.
+     */
+    if (!AttemptSemaphore(&CxBase->cx_SignalSemaphore))
+    {
+        return events;
+    }
 
     if (IsListEmpty(&CxBase->cx_BrokerList))
     {
