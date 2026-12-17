@@ -20,8 +20,14 @@ struct BattclockInterface
 struct BattClockBase
 {
     struct Library bb_LibNode;
-    APTR Lib;
-    struct BattclockInterface *SysIFace;
 };
+
+/*
+ * Not in the base: the module's start code is built with the generic
+ * rom/battclock/battclock_intern.h and allocates only struct Library, so
+ * fields here would lie past the allocated base.
+ */
+extern APTR BattClockHostLib;
+extern struct BattclockInterface *BattClockSysIFace;
 
 #endif //BATTCLOCK_INTERN_H

@@ -32,6 +32,9 @@ static const char *Symbols[] = {
     NULL
 };
 
+APTR BattClockHostLib;
+struct BattclockInterface *BattClockSysIFace;
+
 /* auto init */
 static int BattClock_Init(struct BattClockBase *BattClockBase)
 {
@@ -43,19 +46,19 @@ static int BattClock_Init(struct BattClockBase *BattClockBase)
 
     if (HostLibBase)
     {
-        BattClockBase->Lib = HostLib_Open(LIBC_NAME, NULL);
-        if (BattClockBase->Lib)
+        BattClockHostLib = HostLib_Open(LIBC_NAME, NULL);
+        if (BattClockHostLib)
         {
-            BattClockBase->SysIFace = (struct BattclockInterface *)HostLib_GetInterface(BattClockBase->Lib, Symbols, &r);
-            D(bug("[battclock] SysIFace = 0x%08lX, unresolved: %u\n", BattClockBase->SysIFace, r));
+            BattClockSysIFace = (struct BattclockInterface *)HostLib_GetInterface(BattClockHostLib, Symbols, &r);
+            D(bug("[battclock] SysIFace = 0x%08lX, unresolved: %u\n", BattClockSysIFace, r));
 
-            if (BattClockBase->SysIFace)
+            if (BattClockSysIFace)
             {
                 if (!r)
                     return 1;
-                HostLib_DropInterface((APTR)BattClockBase->SysIFace);
+                HostLib_DropInterface((APTR)BattClockSysIFace);
             }
-            HostLib_Close(BattClockBase->Lib, NULL);
+            HostLib_Close(BattClockHostLib, NULL);
         }
     }
     return 0;

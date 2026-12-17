@@ -18,7 +18,7 @@ AROS_LH0(ULONG, ReadBattClock, struct BattClockBase *, BattClockBase, 2, Battclo
     struct tm *tm;
     struct ClockData date;
 
-    BattClockBase->SysIFace->time(&t);
+    BattClockSysIFace->time(&t);
     AROS_HOST_BARRIER
 
     /*
@@ -29,7 +29,7 @@ AROS_LH0(ULONG, ReadBattClock, struct BattClockBase *, BattClockBase, 2, Battclo
      * to different time zones. Additionally we use host OS includes
      * for definitions of struct tm and time_t.
      */
-    tm = BattClockBase->SysIFace->localtime(&t);
+    tm = BattClockSysIFace->localtime(&t);
     AROS_HOST_BARRIER
 
     date.year  = tm->tm_year + 1900;
