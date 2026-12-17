@@ -70,13 +70,13 @@ build_crosscompiler ()
         MAKE_JOBS=3
     fi
 
-    if [ -z $TOOLCHAIN_DIR ]; then
+    if [ -z "$TOOLCHAIN_DIR" ]; then
         printf "Toolchain directory not set. Exiting\n"
         exit 0
     fi
 
     # Skip building if toolchain is already installed
-    if [ -f $TOOLCHAIN_DIR/.installed ]; then
+    if [ -f "$TOOLCHAIN_DIR/.installed" ]; then
         printf "Toolchain already installed in %s. Skipping build\n" $TOOLCHAIN_DIR
         return
     fi
@@ -95,7 +95,7 @@ build_crosscompiler ()
     mkdir $BUILD_DIR
 
     # Delete toolchain directory only if toolchain is being build
-    if [ $TOOLCHAIN_BUILD = yes ]; then
+    if [ "$TOOLCHAIN_BUILD" = yes ]; then
         rm -rf $TOOLCHAIN_DIR
         mkdir $TOOLCHAIN_DIR
     fi
@@ -116,12 +116,12 @@ build_crosscompiler ()
     cd ..
 
     # Mark toolchain as installed if toolchain was freshly built and there were no errors
-    if [[ $MAKE_STATUS = 0 ]] && [[ $TOOLCHAIN_BUILD = yes ]]; then
+    if [[ $MAKE_STATUS = 0 ]] && [[ "$TOOLCHAIN_BUILD" = yes ]]; then
         touch $TOOLCHAIN_DIR/.installed
     fi
 
     # Delete build directory if toolchain is being build and there were no errors
-    if [[ $MAKE_STATUS = 0 ]] && [[ $TOOLCHAIN_BUILD = yes ]]; then
+    if [[ $MAKE_STATUS = 0 ]] && [[ "$TOOLCHAIN_BUILD" = yes ]]; then
         rm -rf $BUILD_DIR
     fi
 }
@@ -133,7 +133,7 @@ CROSS_DIR=$(pwd)/cross-x86_64-aros
 install_eleven_sdk ()
 {
     # Only run when the cross compiler was built successfully
-    if [ ! -f $TOOLCHAIN_DIR/.installed ]; then
+    if [ ! -f "$TOOLCHAIN_DIR/.installed" ]; then
         printf "Cross compiler not installed. Skipping ElevenSDK install\n"
         return
     fi
@@ -141,17 +141,17 @@ install_eleven_sdk ()
     mkdir -p $CROSS_DIR
 
     # Skip when SDK is already unpacked
-    if [ -d $CROSS_DIR/Development/include ] && [ -d $CROSS_DIR/Development/lib ]; then
+    if [ -d "$CROSS_DIR/Development/include" ] && [ -d "$CROSS_DIR/Development/lib" ]; then
         printf "ElevenSDK already installed in %s. Skipping\n" $CROSS_DIR
         return
     fi
 
     # Download the SDK (reuse previously downloaded zip when present)
-    if [ ! -f $SDK_ZIP ]; then
+    if [ ! -f "$SDK_ZIP" ]; then
         printf "Downloading ElevenSDK...\n"
         curl -fSL -o $SDK_ZIP $SDK_URL
         local CURL_STATUS=$?
-        if [ $CURL_STATUS != 0 ]; then
+        if [ "$CURL_STATUS" != 0 ]; then
             printf "ElevenSDK download failed. Exiting\n"
             exit 1
         fi
@@ -160,13 +160,13 @@ install_eleven_sdk ()
     # Unpack Development/include and Development/lib into the cross directory
     unzip -o -q $SDK_ZIP "Development/include/*" "Development/lib/*" -d $CROSS_DIR
     local UNZIP_STATUS=$?
-    if [ $UNZIP_STATUS != 0 ]; then
+    if [ "$UNZIP_STATUS" != 0 ]; then
         printf "ElevenSDK unpack failed. Exiting\n"
         exit 1
     fi
 
     # Verify the expected layout
-    if [ ! -d $CROSS_DIR/Development/include ] || [ ! -d $CROSS_DIR/Development/lib ]; then
+    if [ ! -d "$CROSS_DIR/Development/include" ] || [ ! -d "$CROSS_DIR/Development/lib" ]; then
         printf "ElevenSDK contents not found in archive. Exiting\n"
         exit 1
     fi
@@ -177,7 +177,7 @@ install_eleven_sdk ()
 install_crosss_cripts ()
 {
     # Only run when the cross compiler was built successfully
-    if [ ! -f $TOOLCHAIN_DIR/.installed ]; then
+    if [ ! -f "$TOOLCHAIN_DIR/.installed" ]; then
         printf "Cross compiler not installed. Skipping cross scripts\n"
         return
     fi
