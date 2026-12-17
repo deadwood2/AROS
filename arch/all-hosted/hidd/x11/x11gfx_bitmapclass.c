@@ -134,17 +134,22 @@ VOID X11BM__Root__Dispose(OOP_Class *cl, OOP_Object *o, OOP_Msg msg)
 
     D(bug("[X11Bm] %s()\n", __PRETTY_FUNCTION__));
 
+    /*
+     * The window first: X11BM_DisposeFB() waits until the X11 task has
+     * dropped it, so no Expose handled in that task (X11BM_ExposeFB()) can
+     * use the GC once it is freed.
+     */
+    if (data->flags & BMDF_FRAMEBUFFER)
+        X11BM_DisposeFB(data, XSD(cl));
+    else
+        X11BM_DisposePM(data);
+
     if (data->gc)
     {
         HostLib_Lock();
         XCALL(XFreeGC, data->display, data->gc);
         HostLib_Unlock();
     }
-
-    if (data->flags & BMDF_FRAMEBUFFER)
-        X11BM_DisposeFB(data, XSD(cl));
-    else
-        X11BM_DisposePM(data);
 
     OOP_DoSuperMethod(cl, o, msg);
 }
