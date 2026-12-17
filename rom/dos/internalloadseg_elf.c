@@ -914,12 +914,18 @@ BPTR InternalLoadSeg_ELF
     ULONG  int_shnum;
     struct SRBuffer srb = { 0 };
 
+    /*
+     * The first small read allocates srb's buffer; every way out frees it
+     * (on AxRT every program and library takes the ET_DYN one).
+     */
+#define SRB_RETURN(value) do { if (srb.srb_Buffer) FreeMem(srb.srb_Buffer, LOADSEG_SMALL_READ); return (value); } while (0)
+
     /* load and validate ELF header */
     if (!load_header(file, &eh, funcarray, &srb, DOSBase))
-        return 0;
+        SRB_RETURN(0);
 
     if (eh.type == ET_DYN)
-        return InternalLoadSeg_ELF_DYN(file, table, funcarray, stack, DOSBase);
+        SRB_RETURN(InternalLoadSeg_ELF_DYN(file, table, funcarray, stack, DOSBase));
 
     /* WANT_CLASS should be defined for your target */
     if (eh.ident[EI_CLASS]   != AROS_ELF_CLASS  ||
@@ -936,16 +942,16 @@ BPTR InternalLoadSeg_ELF
         D(bug("[ELF Loader] machine    is %d - should be %d\n", eh.machine          , AROS_ELF_MACHINE));
 
         SetIoErr(ERROR_NOT_EXECUTABLE);
-        return 0;
+        SRB_RETURN(0);
     }
 
     int_shnum = read_shnum(file, &eh, funcarray, &srb, DOSBase);
     if (!int_shnum)
-        return 0;
+        SRB_RETURN(0);
 
     /* load section headers */
     if (!(sh = load_block(file, eh.shoff, int_shnum * eh.shentsize, funcarray, &srb, DOSBase)))
-        return 0;
+        SRB_RETURN(0);
 
 #ifdef __arm__
     for (i = 0; i < int_shnum; i++)
@@ -1109,7 +1115,6 @@ end:
     /* Free the section headers */
     ilsFreeMem(sh, int_shnum * eh.shentsize);
 
-    if (srb.srb_Buffer) FreeMem(srb.srb_Buffer, LOADSEG_SMALL_READ);
-
-    return hunks;
+    SRB_RETURN(hunks);
+#undef SRB_RETURN
 }
