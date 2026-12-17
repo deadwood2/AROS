@@ -17,6 +17,7 @@
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
+#include <string.h>
 #include "../../arch/all-runtime/hidd/x11/x11_intui_bridge.h"
 #define X11_TYPES_H
 #include "../../arch/all-hosted/hidd/x11/x11.h"
@@ -666,6 +667,8 @@ VOID OpenXWindow(struct Window *win, struct BitMap **windowBitMap, struct Layer_
         } mwmHints;
 
         Atom _motif_wm_hints = atoms[ATOM__MOTIF_WM_HINTS];
+        /* All five fields go to the X server */
+        memset(&mwmHints, 0, sizeof(mwmHints));
         mwmHints.flags = (1L << 1); /* DECORATIONS */
         mwmHints.decorations = 0; /* No decorations */
         XChangeProperty(xd, xw, _motif_wm_hints, _motif_wm_hints, 32, PropModeReplace, (unsigned char *) &mwmHints, 5);
