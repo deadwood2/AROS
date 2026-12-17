@@ -81,9 +81,12 @@
 
         /*
          * Create he IntVSprite structure for improved handling of
-         * the VSprite ImageData.
+         * the VSprite ImageData. The image is converted by DrawGList()
+         * (_ValidateIntVSprite()), not here: as on AmigaOS, AddVSprite()
+         * only links the VSprite into the list, and a program that draws
+         * its GELs itself may keep other data in ImageData.
          */
-        vs -> IntVSprite = _CreateIntVSprite(vs, rp, GfxBase);
+        vs -> IntVSprite = _CreateIntVSprite(vs, NULL, GfxBase);
 
         AROS_LIBFUNC_EXIT
 

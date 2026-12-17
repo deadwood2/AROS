@@ -101,6 +101,14 @@
                          */
                         if (0 != (CurVSprite->Flags & SAVEBACK) && NULL != CurVSprite->VSBob)
                         {
+                                /*
+                                 * AddVSprite() leaves the conversion to the drawing, so
+                                 * the save buffer of a new Bob does not exist yet
+                                 */
+                                _ValidateIntVSprite(CurVSprite->IntVSprite,
+                                                    rp,
+                                                    FALSE,
+                                                    GfxBase);
                                 BltRastPortBitMap(rp,
                                                   CurVSprite->X,
                                                   CurVSprite->Y,
