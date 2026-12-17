@@ -1046,8 +1046,8 @@ struct Gadget *DoActivateGadget(struct Window *win, struct Requester *req, struc
             gpi.gpi_GInfo           = gi;
             gpi.gpi_IEvent          = NULL;
             gpi.gpi_Termination = &termination;
-            gpi.gpi_Mouse.X         = win->MouseX - gi->gi_Domain.Left - GetGadgetLeft(gad, gi->gi_Screen, gi->gi_Window, NULL);
-            gpi.gpi_Mouse.Y         = win->MouseY - gi->gi_Domain.Top  - GetGadgetTop(gad, gi->gi_Screen, gi->gi_Window, NULL);
+            gpi.gpi_Mouse.X         = win->MouseX - gi->gi_Domain.Left - GetGadgetLeft(gad, gi->gi_Screen, gi->gi_Window, req);
+            gpi.gpi_Mouse.Y         = win->MouseY - gi->gi_Domain.Top  - GetGadgetTop(gad, gi->gi_Screen, gi->gi_Window, req);
             gpi.gpi_TabletData  = NULL;
 
             retval = Locked_DoMethodA (win, gad, (Msg)&gpi, IntuitionBase);

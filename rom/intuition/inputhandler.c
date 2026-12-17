@@ -752,8 +752,8 @@ static struct Gadget *Process_RawMouse(struct InputEvent *ie, struct IIHData *ii
             HandlePropSelectDown(gadget,
                  w,
                  req,
-                 w->MouseX - gi->gi_Domain.Left - GetGadgetLeft(gadget, gi->gi_Screen, gi->gi_Window, NULL),
-                 w->MouseY - gi->gi_Domain.Top  - GetGadgetTop(gadget, gi->gi_Screen, gi->gi_Window, NULL),
+                 w->MouseX - gi->gi_Domain.Left - GetGadgetLeft(gadget, gi->gi_Screen, gi->gi_Window, req),
+                 w->MouseY - gi->gi_Domain.Top  - GetGadgetTop(gadget, gi->gi_Screen, gi->gi_Window, req),
                  IntuitionBase);
 
 
@@ -1689,8 +1689,8 @@ static struct Gadget *Process_RawMouse(struct InputEvent *ie, struct IIHData *ii
                 HandlePropMouseMove(gadget,
                         w,
                         req,
-                        w->MouseX - gi->gi_Domain.Left - GetGadgetLeft(gadget, gi->gi_Screen, gi->gi_Window, NULL),
-                        w->MouseY - gi->gi_Domain.Top  - GetGadgetTop(gadget, gi->gi_Screen, gi->gi_Window, NULL),
+                        w->MouseX - gi->gi_Domain.Left - GetGadgetLeft(gadget, gi->gi_Screen, gi->gi_Window, req),
+                        w->MouseY - gi->gi_Domain.Top  - GetGadgetTop(gadget, gi->gi_Screen, gi->gi_Window, req),
                         IntuitionBase);
 
                 break;
