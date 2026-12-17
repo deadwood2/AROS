@@ -367,6 +367,8 @@ BOOL ReadIconPNG(struct DiskObject *dobj, BPTR file, struct IconBase *IconBase)
         icon->ni_Image[0].ARGB = ReadMemPNG(&icon->ni_DiskObject, icon->ni_Extra.Data + icon->ni_Extra.PNG[0].Offset, &width, &height, chunknames, chunkpointer, IconBase);
         if (icon->ni_Image[0].ARGB == NULL) {
             D(bug("[%s] Can't parse PNG image at 0\n", __func__));
+            /* The chunk is ours also when the image could not be converted */
+            FreeVec(chunkpointer[0]);
             return FALSE;
         }
 
@@ -582,6 +584,10 @@ BOOL ReadIconPNG(struct DiskObject *dobj, BPTR file, struct IconBase *IconBase)
                 if (!ok) break;
                 
             } /* while(chunksize >= 4) */
+
+            /* png.datatype copied the chunk for us (AllocVec()); its data is read */
+            FreeVec(chunkpointer[0]);
+            chunkpointer[0] = NULL;
             
             if (!ok)
             {
