@@ -118,6 +118,10 @@ static VOID int_setwindowtitles(struct SetWindowTitlesActionMsg *msg,
         int_RefreshWindowFrame(window, REFRESHGAD_TOPBORDER, 0, DOUBLEBUFFER, IntuitionBase);
     }
 
+    /* The X window shows the title in the window manager and the panel */
+    if (windowTitle != (CONST_STRPTR)~0)
+        SetXWindowTitle(window, IntuitionBase);
+
     /* Change screen's title */
     if (screenTitle != (CONST_STRPTR)~0)
     {

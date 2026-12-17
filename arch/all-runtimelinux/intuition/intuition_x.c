@@ -596,6 +596,21 @@ VOID OpenScreenBarXWindow(struct BitMap *screenBitmap, struct BitMap **barBitMap
     int_completewindowopening(xw, screenBitmap, width, height, barBitMap, layerInfo, IntuitionBase);
 }
 
+/* Window title for the window manager and the panel; no title removes it */
+VOID SetXWindowTitle(struct Window *win, struct IntuitionBase *IntuitionBase)
+{
+    Window xw = IW(win)->XWindow;
+
+    if (xw)
+    {
+        if (win->Title)
+            XStoreName(sendeventxd, xw, (const char *)win->Title);
+        else
+            XDeleteProperty(sendeventxd, xw, XA_WM_NAME);
+        XFlush(sendeventxd);
+    }
+}
+
 VOID SendToWM_SetScreenBarTitle(struct Window *win, struct IntuitionBase *IntuitionBase)
 {
     if (atoms[ATOM__IWM_SCREEN_TITLE] != None)
