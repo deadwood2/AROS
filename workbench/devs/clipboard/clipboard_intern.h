@@ -49,6 +49,8 @@ struct ClipboardUnit
     UBYTE     cu_clipFilename[CBUN_FILENAMELEN]; /* CLIPS:un or Devs:Clipboards/un
 						    where un is the unit number. */
     ULONG     cu_clipSize;
+    UBYTE     cu_tmpName[CBUN_FILENAMELEN + 20]; /* File of the write in progress,
+                                                    see open_write() */
 
     struct SatisfyMsg       cu_Satisfy;
     struct MsgPort         *cu_PostPort;    /* Port to post message to when a

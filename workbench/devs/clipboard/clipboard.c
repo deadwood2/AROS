@@ -110,6 +110,121 @@ static const UWORD putch[] = {0x16c0, 0x4e75};
 
 /****************************************************************************************/
 
+/*
+ * Several processes may share the clip directory (AxRT: every program has
+ * its own clipboard.device, and RAM: can be a directory of the host shared
+ * by them). A write goes to a file of its own, in a new directory whose name
+ * CreateDir() makes unique, and CMD_UPDATE puts the file in place of the
+ * unit's file. A reader keeps reading the file it opened. So a reader gets a
+ * whole clip, never a mix of two writes. A reader that finds no file while
+ * a write of the unit is going on tries again for a few ticks, as the write
+ * may be taking the place of the file.
+ */
+static BPTR open_write(LIBBASETYPEPTR CBBase, struct ClipboardUnit *cu)
+{
+    ULONG n, len;
+    BPTR lock, fh;
+
+    for (n = 0; n < 1000; n++)
+    {
+        cb_sprintf(CBBase, cu->cu_tmpName, "%s.%lu-%lu/clip", (IPTR)CBBase->cb_ClipDir,
+                   (ULONG)cu->cu_Head.cu_UnitNum, n);
+        for (len = 0; cu->cu_tmpName[len]; len++);
+        cu->cu_tmpName[len - 5] = 0;
+        if ((lock = CreateDir(cu->cu_tmpName)))
+        {
+            UnLock(lock);
+            cu->cu_tmpName[len - 5] = '/';
+            if ((fh = Open(cu->cu_tmpName, MODE_NEWFILE)))
+                return fh;
+            cu->cu_tmpName[len - 5] = 0;
+            DeleteFile(cu->cu_tmpName);
+            break;
+        }
+        if (IoErr() != ERROR_OBJECT_EXISTS)
+            break;
+    }
+
+    cu->cu_tmpName[0] = 0;
+    return BNULL;
+}
+
+/* Removes the file of a write and its directory */
+static void drop_write(struct ClipboardUnit *cu)
+{
+    ULONG len;
+
+    if (!cu->cu_tmpName[0])
+        return;
+
+    DeleteFile(cu->cu_tmpName);
+    for (len = 0; cu->cu_tmpName[len]; len++);
+    while (len && cu->cu_tmpName[len - 1] != '/')
+        len--;
+    if (len)
+    {
+        cu->cu_tmpName[len - 1] = 0;
+        DeleteFile(cu->cu_tmpName);
+    }
+    cu->cu_tmpName[0] = 0;
+}
+
+/* Puts the closed file of a write in place of the unit's file; FALSE when
+   it could not, and the clip is lost */
+static BOOL put_write(struct ClipboardUnit *cu)
+{
+    BOOL done = FALSE;
+    int i;
+
+    if (!cu->cu_tmpName[0])
+        return TRUE;
+
+    /* Rename() does not replace a file; another process may put its clip in between */
+    for (i = 0; i < 10 && !done; i++)
+    {
+        DeleteFile(cu->cu_clipFilename);
+        done = Rename(cu->cu_tmpName, cu->cu_clipFilename);
+        if (!done && IoErr() != ERROR_OBJECT_EXISTS)
+            break;
+    }
+
+    /* The directory, and the file when it did not get in place */
+    drop_write(cu);
+    return done;
+}
+
+/* Is a write of the unit going on in the clip directory (a directory of
+   open_write())? Then the unit's file may be missing for a moment. */
+static BOOL write_pending(LIBBASETYPEPTR CBBase, struct ClipboardUnit *cu)
+{
+    struct FileInfoBlock *fib;
+    UBYTE prefix[16];
+    BPTR lock;
+    BOOL found = FALSE;
+    ULONG len;
+
+    cb_sprintf(CBBase, prefix, ".%lu-", (ULONG)cu->cu_Head.cu_UnitNum);
+    for (len = 0; prefix[len]; len++);
+    if (!(lock = Lock(CBBase->cb_ClipDir, ACCESS_READ)))
+        return FALSE;
+    if ((fib = AllocDosObject(DOS_FIB, NULL)))
+    {
+        if (Examine(lock, fib))
+            while (!found && ExNext(lock, fib))
+            {
+                ULONG i;
+
+                for (i = 0; i < len && fib->fib_FileName[i] == prefix[i]; i++);
+                found = (i == len && fib->fib_DirEntryType > 0);
+            }
+        FreeDosObject(DOS_FIB, fib);
+    }
+    UnLock(lock);
+    return found;
+}
+
+/****************************************************************************************/
+
 static int GM_UNIQUENAME(Open)
 (
     LIBBASETYPEPTR CBBase,
@@ -176,7 +291,9 @@ static int GM_UNIQUENAME(Open)
                 if (!(tempLock = Lock("ram:clipboards", ACCESS_READ)))
                 {
                     D(bug("clipboard.device/Not found -- creating ram:Clipboards.\n"));
-                    if (!(tempLock = CreateDir("ram:clipboards")))
+                    /* Another process sharing RAM: may create it meanwhile */
+                    if (!(tempLock = CreateDir("ram:clipboards")) &&
+                        !(tempLock = Lock("ram:clipboards", ACCESS_READ)))
                     {
                         D(bug("clipboard.device/can't create clipboards file\n"));
                         ioreq->io_Error = IOERR_OPENFAIL;
@@ -338,6 +455,8 @@ AROS_LH1(void, beginio,
 {
     AROS_LIBFUNC_INIT
 
+    int tries;
+
     ioreq->io_Error = 0;
 
     switch (ioreq->io_Command)
@@ -469,6 +588,15 @@ AROS_LH1(void, beginio,
 
                 CBUn->cu_clipFile = Open(CBUn->cu_clipFilename, MODE_OLDFILE);
 
+                /* Another process may be putting its clip in place of the
+                   unit's file (put_write()) */
+                for (tries = 0; !CBUn->cu_clipFile && tries < 10 && IoErr() == ERROR_OBJECT_NOT_FOUND &&
+                     write_pending(CBBase, CBUn); tries++)
+                {
+                    Delay(1);
+                    CBUn->cu_clipFile = Open(CBUn->cu_clipFilename, MODE_OLDFILE);
+                }
+
                 if(!CBUn->cu_clipFile)
                 {
                     D(bug("clipboard.device/CMD_READ: No clip file. Calling ReleaseSemaphore [me=%08lx]\n", FindTask(NULL)));
@@ -478,6 +606,18 @@ AROS_LH1(void, beginio,
 //                  ioClip(ioreq)->io_Error = IOERR_ABORTED;
                     break;
                 }
+
+                /* The clip may come from another process sharing the
+                   directory: its size is the one of the file opened */
+                if (Seek(CBUn->cu_clipFile, 0, OFFSET_END) != -1)
+                {
+                    LONG size = Seek(CBUn->cu_clipFile, 0, OFFSET_BEGINNING);
+
+                    if (size != -1)
+                        CBUn->cu_clipSize = size;
+                }
+                if (CBUn->cu_WriteID == 0)
+                    CBUn->cu_WriteID = 1;
             }
             else if(ioClip(ioreq)->io_ClipID != CBUn->cu_ReadID)
             {
@@ -743,7 +883,7 @@ static void writeCb(struct IORequest *ioreq, struct ClipboardBase *CBBase)
         /* No more POST writes accepted */
         CBUn->cu_PostID = 0;
 
-        if (!(CBUn->cu_clipFile = Open(CBUn->cu_clipFilename, MODE_NEWFILE)))
+        if (!(CBUn->cu_clipFile = open_write(CBBase, CBUn)))
         {
             D(bug("clipboard.device/writeCb: Opening clipfile in MODE_NEWFILE failed. Releasing Semaphore [me=%08lx]\n", FindTask(NULL)));
             ReleaseSemaphore(&CBUn->cu_UnitLock);
@@ -847,6 +987,7 @@ static void writeCb(struct IORequest *ioreq, struct ClipboardBase *CBBase)
         D(bug("clipboard.device/writeCb: write failed\n"));
         Close(CBUn->cu_clipFile);
         CBUn->cu_clipFile = 0;
+        drop_write(CBUn);
         D(bug("clipboard.device/writeCb: releasing semaphore [me=%08lx]\n", FindTask(NULL)));
         ReleaseSemaphore(&CBUn->cu_UnitLock);
         ioClip(ioreq)->io_Error = IOERR_ABORTED;
@@ -873,6 +1014,8 @@ static void updateCb(struct IORequest *ioreq, struct ClipboardBase *CBBase)
 
         Close(CBUn->cu_clipFile);
         CBUn->cu_clipFile = 0;
+        if (!put_write(CBUn))
+            ioClip(ioreq)->io_Error = IOERR_ABORTED;
         
         if(CBUn->cu_PostRequesters.mlh_Head->mln_Succ != NULL)
         {
