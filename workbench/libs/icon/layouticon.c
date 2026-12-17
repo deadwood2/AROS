@@ -107,6 +107,10 @@ static void ScaleRect(ULONG *Target, const ULONG *Source, int SrcWidth, int SrcH
         if (image->ARGBMap && image->ARGBMap != image->ARGB) {
             FreeVec(image->ARGBMap);
         }
+        /* The map belongs to this layout. Left set, it would be freed again
+           by the next layout (which runs this part again from no screen),
+           or freed although ARGB was replaced since. */
+        image->ARGBMap = NULL;
 
         if (image->Pen) {
             for (j = 0; j < image->Pens; j++) {
