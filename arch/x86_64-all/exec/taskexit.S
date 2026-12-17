@@ -13,3 +13,9 @@ TaskExitStub:
 	add	$16, %rsp
 	ret
 	.size	TaskExitStub, .-TaskExitStub
+
+	/* No executable stack: glibc 2.41 and later refuse to load a module
+	   whose objects lack this note */
+#ifdef __ELF__
+	.section .note.GNU-stack,"",@progbits
+#endif

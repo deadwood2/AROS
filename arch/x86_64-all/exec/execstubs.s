@@ -113,3 +113,8 @@ cname:				    ; \
 	STUB2(AROS_SLIB_ENTRY(ObtainSemaphoreShared,Exec,113),AROS_CSYMNAME(_Exec_113_ObtainSemaphoreShared))
 #endif
 
+	/* No executable stack, also without UseExecstubs: glibc 2.41 and
+	   later refuse to load a module whose objects lack this note */
+#ifdef __ELF__
+	.section .note.GNU-stack,"",@progbits
+#endif
