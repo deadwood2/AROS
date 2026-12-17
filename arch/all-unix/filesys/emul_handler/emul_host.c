@@ -507,9 +507,16 @@ LONG DoOpen(struct emulbase *emulbase, struct filehandle *fh, LONG access, LONG 
 
     if (S_ISREG(st.st_mode))
     {
-        /* Object is a plain file */
+        /*
+         * Object is a plain file. MODE_OLDFILE (and a lock) may write but
+         * mostly reads: the file is opened read-only and gets write access at
+         * its first write, so that reading a file is a read for the host too
+         * (no IN_CLOSE_WRITE for the programs that watch the directory, no
+         * ETXTBSY for a program that is running).
+         */
         int flags = O_RDONLY;
-        if (access != ACCESS_READ)
+        BOOL later = (access != ACCESS_READ && mode == MODE_OLDFILE);
+        if (access != ACCESS_READ && !later)
             flags = O_RDWR;
 
         switch (mode)
@@ -539,6 +546,7 @@ LONG DoOpen(struct emulbase *emulbase, struct filehandle *fh, LONG access, LONG 
         {
             fh->type = FHD_FILE;
             fh->fd   = (void *)(IPTR)r;
+            fh->ph.write_later = later;
             ret = 0;
         }
         else
@@ -667,6 +675,72 @@ LONG DoRead(struct emulbase *emulbase, struct filehandle *fh, APTR buff, ULONG l
     return res;
 }
 
+/*
+ * Write access for a file opened read-only for MODE_OLDFILE: a new descriptor
+ * of the same file at the same position replaces the old one. The new one
+ * comes from /proc/self/fd, which opens the very file of the old descriptor
+ * (also after a rename, and copied up on overlayfs); without /proc the file
+ * is opened by name and must have the same device and inode (not a file
+ * renamed into its place). Called with HostLib_Lock() held; returns an
+ * AmigaDOS error code.
+ */
+static LONG write_access(struct emulbase *emulbase, struct filehandle *fh)
+{
+    char proc[32] = "/proc/self/fd/", digits[12];
+    struct stat st, nst;
+    off_t pos;
+    int fd = (int)(IPTR)fh->fd, nfd, n = 0, i;
+
+    if (!fh->ph.write_later)
+        return 0;
+
+    i = fd;
+    do
+        digits[n++] = '0' + i % 10;
+    while ((i /= 10) && n < (int)sizeof(digits));
+    for (i = 14; n > 0; )
+        proc[i++] = digits[--n];
+    proc[i] = 0;
+    nfd = emulbase->pdata.SysIFace->open(proc, O_RDWR, 0);
+    AROS_HOST_BARRIER
+    if (nfd == -1)
+    {
+        LONG error = err_u2a(emulbase);
+
+        /* Refused for the file itself (no write permission): no second try */
+        if (error == ERROR_WRITE_PROTECTED)
+            return error;
+        if (emulbase->pdata.SysIFace->fstat(fd, &st) == -1)
+            return err_u2a(emulbase);
+        AROS_HOST_BARRIER
+        nfd = emulbase->pdata.SysIFace->open(fh->hostname, O_RDWR, 0770);
+        AROS_HOST_BARRIER
+        if (nfd == -1)
+            return err_u2a(emulbase);
+        if (emulbase->pdata.SysIFace->fstat(nfd, &nst) == -1 || nst.st_dev != st.st_dev || nst.st_ino != st.st_ino)
+        {
+            emulbase->pdata.SysIFace->close(nfd);
+            AROS_HOST_BARRIER
+            return ERROR_OBJECT_NOT_FOUND;
+        }
+    }
+    pos = LSeek(fd, 0, SEEK_CUR);
+    AROS_HOST_BARRIER
+    if (pos == -1 || LSeek(nfd, pos, SEEK_SET) == -1)
+    {
+        LONG error = err_u2a(emulbase);
+
+        emulbase->pdata.SysIFace->close(nfd);
+        AROS_HOST_BARRIER
+        return error;
+    }
+    emulbase->pdata.SysIFace->close(fd);
+    AROS_HOST_BARRIER
+    fh->fd = (void *)(IPTR)nfd;
+    fh->ph.write_later = 0;
+    return 0;
+}
+
 LONG DoWrite(struct emulbase *emulbase, struct filehandle *fh, CONST_APTR buff, ULONG len, SIPTR *err)
 {
     SIPTR error = 0;
@@ -675,10 +749,15 @@ LONG DoWrite(struct emulbase *emulbase, struct filehandle *fh, CONST_APTR buff, 
 
     HostLib_Lock();
 
-    len = emulbase->pdata.SysIFace->write((IPTR)fh->fd, buff, len);
-    AROS_HOST_BARRIER
-    if (len == -1)
-        error = err_u2a(emulbase);
+    if ((error = write_access(emulbase, fh)))
+        len = -1;
+    else
+    {
+        len = emulbase->pdata.SysIFace->write((IPTR)fh->fd, buff, len);
+        AROS_HOST_BARRIER
+        if (len == -1)
+            error = err_u2a(emulbase);
+    }
 
     HostLib_Unlock();
 
@@ -981,6 +1060,9 @@ SIPTR DoSetSize(struct emulbase *emulbase, struct filehandle *fh, SIPTR offset, 
 
     if (absolute == -1)
         error = err_u2a(emulbase);
+
+    if (!error)
+        error = write_access(emulbase, fh);
 
     if (!error)
     {

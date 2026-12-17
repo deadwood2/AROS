@@ -25,6 +25,8 @@ struct PlatformHandle
 {
     ULONG dirpos;       /* Directory search position for Android */
     long  dirpos_first; /* Pointing to first dir entry for use by seekdir */
+    int   write_later;  /* AxRT: file opened read-only for MODE_OLDFILE, opened
+                           for writing at its first write (DoWrite(), DoSetSize()) */
 };
 
 struct Emul_PlatformData
