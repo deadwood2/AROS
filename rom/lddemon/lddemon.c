@@ -509,10 +509,14 @@ static void LDReleaseObject(struct LDObjectNode *object, struct ExecBase *SysBas
     {
         Remove((struct Node *)object);
         /*
-         * CHECKME: In LDRequestObject() we obtain the object semaphore also on a new object.
-         * So shouldn't we release it here too ?
+         * LDRequestObject() obtained the object semaphore for us also on a
+         * new object; give it back before the memory goes. Nobody else can
+         * wait for it: their requests would hold an access count, and new
+         * ones cannot find the object while we hold the list semaphore.
+         * A semaphore freed while held stays held for ThreadSanitizer and
+         * Helgrind, which then fail on later locks at the same address.
          */
-         
+        ReleaseSemaphore(&object->ldon_SigSem);
         FreeVec(object->ldon_Node.ln_Name);
         FreeVec(object);
     }
