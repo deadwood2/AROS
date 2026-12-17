@@ -31,6 +31,8 @@
 #define WDA_Screen  	    	    (WDA_Dummy + 2) 	    /* I.G */
 #define WDA_TrueColorOnly	    (WDA_Dummy + 3) 	    /* ..G */
 #define WDA_UserBuffer              (WDA_Dummy + 4)         /* I.G */
+#define WDA_KnobMinWidth            (WDA_Dummy + 5)         /* ..G */
+#define WDA_KnobMinHeight           (WDA_Dummy + 6)         /* ..G */
 
 
 /* Methods for WINDECORCLASS */

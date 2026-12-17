@@ -131,7 +131,7 @@ VOID HandlePropSelectDown(struct Gadget *gadget, struct Window *w, struct Reques
     mouse_x += knob.Left;
     mouse_y += knob.Top;
 
-    if (!CalcKnobSize (gadget, &knob))
+    if (!CalcKnobSize (gadget, &knob, w, IntuitionBase))
         return;
 
     GetPrivIBase(IntuitionBase)->prop_clickoffset_x = mouse_x - knob.Left;
@@ -252,7 +252,7 @@ VOID HandlePropMouseMove(struct Gadget *gadget, struct Window *w,struct Requeste
     {
         CalcBBox (w, req, gadget, &knob);
 
-        if (!CalcKnobSize (gadget, &knob))
+        if (!CalcKnobSize (gadget, &knob, w, IntuitionBase))
             return;
 
         /* Move the knob the same amount, ie.
@@ -322,10 +322,29 @@ VOID HandlePropMouseMove(struct Gadget *gadget, struct Window *w,struct Requeste
     return;
 }
 
-int CalcKnobSize (struct Gadget * propGadget, struct BBox * knobbox)
+/* The shortest knob of a prop gadget in a window border, as the window
+   decorator gives it (WDA_KnobMinWidth, WDA_KnobMinHeight), at most the
+   room of the knob; 0 without one */
+static WORD BorderKnobMin(struct Gadget *gadget, struct Window *window, ULONG attr,
+                          WORD room, struct IntuitionBase *IntuitionBase)
+{
+    Object *decor;
+    IPTR    min = 0;
+
+    if (window && (IS_BORDER_GADGET(gadget) || isonborder(gadget, window)) &&
+        (decor = ((struct IntScreen *)window->WScreen)->WinDecorObj))
+    {
+        GetAttr(attr, decor, &min);
+    }
+    return (min > (IPTR)room) ? room : (WORD)min;
+}
+
+/* window may be NULL: no knob of a decorator then */
+int CalcKnobSize (struct Gadget * propGadget, struct BBox * knobbox,
+                  struct Window * window, struct IntuitionBase * IntuitionBase)
 {
     struct PropInfo *pi;
-    WORD             x, y;
+    WORD             x, y, min;
     
     pi = (struct PropInfo *)propGadget->SpecialInfo;
 
@@ -368,6 +387,8 @@ int CalcKnobSize (struct Gadget * propGadget, struct BBox * knobbox)
         {
             knobbox->Width = pi->CWidth * pi->HorizBody / MAXBODY;
             if (knobbox->Width < KNOBHMIN) knobbox->Width = KNOBHMIN;
+            min = BorderKnobMin(propGadget, window, WDA_KnobMinWidth, pi->CWidth, IntuitionBase);
+            if (knobbox->Width < min) knobbox->Width = min;
         }
 
         knobbox->Left = knobbox->Left + (pi->CWidth - knobbox->Width)
@@ -390,6 +411,8 @@ int CalcKnobSize (struct Gadget * propGadget, struct BBox * knobbox)
         {
             knobbox->Height = pi->CHeight * pi->VertBody / MAXBODY;
             if (knobbox->Height < KNOBVMIN) knobbox->Height = KNOBVMIN;
+            min = BorderKnobMin(propGadget, window, WDA_KnobMinHeight, pi->CHeight, IntuitionBase);
+            if (knobbox->Height < min) knobbox->Height = min;
         }
 
         knobbox->Top = knobbox->Top + (pi->CHeight - knobbox->Height)
@@ -447,7 +470,7 @@ void RefreshPropGadget (struct Gadget * gadget, struct Window * window,
                 if (!pi)
                     break;
 
-                umn = CalcKnobSize (gadget, &kbox);
+                umn = CalcKnobSize (gadget, &kbox, window, IntuitionBase);
 
                 SetDrMd (rp, JAM2);
                 if (!(pi->Flags & PROPBORDERLESS))

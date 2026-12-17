@@ -100,6 +100,8 @@ struct DecorConfig
     LONG    KnobTileRight_s;
     LONG    KnobRight_o;
     LONG    KnobRight_s;
+    LONG    KnobMinWidth;   /* shortest knob of a horizontal bar, 0: none */
+    LONG    KnobMinHeight;  /* shortest knob of a vertical bar, 0: none */
     BOOL    GadgetsThreeState;
     BOOL    TitleOutline;
     BOOL    TitleShadow;

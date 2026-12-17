@@ -101,7 +101,7 @@
 
     new = old;
 #if PROP_RENDER_OPTIMIZATION
-    knobok1 = CalcKnobSize (gadget, &old);
+    knobok1 = CalcKnobSize (gadget, &old, window, IntuitionBase);
 #else
     knobok1 = TRUE;
 #endif
@@ -125,7 +125,7 @@
 
         // Permit(); stegerg: CHECKME, commented out!
 #endif
-        knobok2 = CalcKnobSize (gadget, &new);
+        knobok2 = CalcKnobSize (gadget, &new, window, IntuitionBase);
 
         if (knobok2)
         {

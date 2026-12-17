@@ -248,6 +248,8 @@ static void LoadSystemConfig(STRPTR path, struct DecorConfig * dc)
     dc->KnobTileRight_s = 0;
     dc->KnobRight_o = 0;
     dc->KnobRight_s = 0;
+    dc->KnobMinWidth = 0;
+    dc->KnobMinHeight = 0;
     dc->GadgetsThreeState = FALSE;
     dc->BarRounded = FALSE;
     dc->TitleOutline = FALSE;
@@ -418,6 +420,10 @@ static void LoadSystemConfig(STRPTR path, struct DecorConfig * dc)
                     GetIntegers(v, &dc->KnobTileRight_o, &dc->KnobTileRight_s);
                 } else  if ((v = strstr(line, "KnobRight ")) == line) {
                     GetIntegers(v, &dc->KnobRight_o, &dc->KnobRight_s);
+                } else  if ((v = strstr(line, "KnobMinWidth ")) == line) {
+                    dc->KnobMinWidth = GetInt(v);
+                } else  if ((v = strstr(line, "KnobMinHeight ")) == line) {
+                    dc->KnobMinHeight = GetInt(v);
                 } else  if ((v = strstr(line, "ContainerRight ")) == line) {
                     GetIntegers(v, &dc->ContainerRight_o, &dc->ContainerRight_s);
                 } else  if ((v = strstr(line, "AddSize ")) == line) {

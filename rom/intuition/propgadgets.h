@@ -20,7 +20,8 @@
 #define PSIG_REFRESHALL     SIGF_INTUITION
 #define PSIG_DIE    	    SIGF_ABORT
 
-int CalcKnobSize (struct Gadget * propGadget, struct BBox * knobbox);
+int CalcKnobSize (struct Gadget * propGadget, struct BBox * knobbox,
+                  struct Window * window, struct IntuitionBase * IntuitionBase);
 void RefreshPropGadget (struct Gadget * gadget, struct Window * window,
                         struct Requester * requester, struct IntuitionBase * IntuitionBase);
 void RefreshPropGadgetKnob (struct Gadget * gadget, struct BBox * clear,

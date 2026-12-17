@@ -245,7 +245,7 @@ IPTR PropGClass__OM_SET(Class *cl, struct Gadget *g, struct opSet *msg)
     if (msg->ops_GInfo)
     {
         CalcBBox (msg->ops_GInfo->gi_Window, msg->ops_GInfo->gi_Requester, g, &old_knobbox);
-        old_knobbox_ok = CalcKnobSize(g, &old_knobbox);
+        old_knobbox_ok = CalcKnobSize(g, &old_knobbox, msg->ops_GInfo->gi_Window, IntuitionBase);
     }
 
     newtop = data->top; /* !! */
@@ -730,7 +730,7 @@ IPTR PropGClass__GM_RENDER(Class *cl, struct Gadget *g, struct gpRender *msg)
                            new_knobbox.Top,
                            new_knobbox.Height));
 
-        if (CalcKnobSize(g, &new_knobbox))
+        if (CalcKnobSize(g, &new_knobbox, msg->gpr_GInfo->gi_Window, IntuitionBase))
         {
         #if PROP_RENDER_OPTIMIZATION
             RefreshPropGadgetKnob (g, data->old_knobbox, &new_knobbox, msg->gpr_GInfo->gi_Window, msg->gpr_GInfo->gi_Requester, IntuitionBase);

@@ -716,10 +716,19 @@ static IPTR windecor_dispose(Class *cl, Object *obj, struct opSet *msg)
 /**************************************************************************************************/
 static IPTR windecor_get(Class *cl, Object *obj, struct opGet *msg)
 {
+    struct windecor_data *data = INST_DATA(cl, obj);
+
     switch(msg->opg_AttrID)
     {
         case WDA_TrueColorOnly:
             *msg->opg_Storage = TRUE;
+            break;
+        /* The shortest knobs of the scroll bars in the window borders */
+        case WDA_KnobMinWidth:
+            *msg->opg_Storage = (data->dc && data->dc->KnobMinWidth > 0) ? data->dc->KnobMinWidth : 0;
+            break;
+        case WDA_KnobMinHeight:
+            *msg->opg_Storage = (data->dc && data->dc->KnobMinHeight > 0) ? data->dc->KnobMinHeight : 0;
             break;
         default:
             return DoSuperMethodA(cl, obj, (Msg)msg);
