@@ -139,6 +139,12 @@ VOID HandleFromX11(struct IntuitionBase *IntuitionBase)
                     /* Only move */
                     DoMoveSizeWindow(win, (WORD)dest_x, (WORD)dest_y, win->Width, win->Height, FALSE, IntuitionBase);
                 }
+                else if (dest_x != win->LeftEdge || dest_y != win->TopEdge)
+                {
+                    /* The window manager moved and resized the window at once:
+                       maximised (from its frame, a key or the panel), or back */
+                    DoMoveSizeWindow(win, (WORD)dest_x, (WORD)dest_y, msg->Width, msg->Height, TRUE, IntuitionBase);
+                }
                 else
                 {
                     /* Only re-size */
