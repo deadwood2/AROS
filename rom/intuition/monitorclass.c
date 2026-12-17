@@ -86,13 +86,19 @@ static void SetPointerPos(struct IMonitorNode *data, struct IntuitionBase *Intui
 
     DEBUG_POINTER(
       bug("[Monitor] %s(%d, %d)\n", __func__, x, y);
-      bug("[Monitor] %s: pointer @ 0x%p\n", __func__, data->pointer);
      )
-    if (data->pointer)
     {
-        /* Update sprite position, just for backwards compatibility */
-        data->pointer->sprite->es_SimpleSprite.x = x;
-        data->pointer->sprite->es_SimpleSprite.y = y;
+        /* Update sprite position, just for backwards compatibility. The input
+           handler moves the pointer while a task may replace it; the lock
+           keeps the replaced pointer from being freed under this write */
+        ULONG lock = LockIBase(0);
+
+        if (data->pointer)
+        {
+            data->pointer->sprite->es_SimpleSprite.x = x;
+            data->pointer->sprite->es_SimpleSprite.y = y;
+        }
+        UnlockIBase(lock);
     }
 
     DEBUG_POINTER(bug("[Monitor] %s: Physical co-ordinates %d,%d\n", __func__, x, y);)
@@ -1085,6 +1091,16 @@ IPTR MonitorClass__OM_DISPOSE(Class *cl, Object *o, Msg msg)
 
     ReleaseSemaphore(&GetPrivIBase(IntuitionBase)->MonitorListSem);
 
+    /* Detach the pointer before releasing the monitor's reference. */
+    {
+        ULONG lock = LockIBase(0);
+        struct SharedPointer *old = data->pointer;
+        data->pointer = NULL;
+        UnlockIBase(lock);
+        if (old)
+            ReleaseSharedPointer(old, IntuitionBase);
+    }
+
     if (data->gamma)
         FreeMem(data->gamma, 256 * 3);
 
@@ -1901,13 +1917,14 @@ IPTR MonitorClass__MM_SetPointerShape(Class *cl, Object *obj, struct msSetPointe
     struct BitMap *bm;
     BOOL res;
 
-    DEBUG_POINTER(
-      bug("[Monitor] %s(0x%p)\n", __func__, msg->pointer);
-      bug("[Monitor] %s: old pointer 0x%p\n", __func__, data->pointer);
-     )
-    /* Don't do anything if already set */
-    if (data->pointer == msg->pointer)
-        return TRUE;
+    DEBUG_POINTER(bug("[Monitor] %s(0x%p)\n", __func__, msg->pointer);)
+    {
+        ULONG lock = LockIBase(0);
+        BOOL current = data->pointer == msg->pointer;
+        UnlockIBase(lock);
+        if (current)
+            return TRUE;
+    }
 
     DEBUG_POINTER(bug("[Monitor] %s: Display SpriteType = %08x\n", __func__, data->SpriteType);)
 
@@ -1931,9 +1948,21 @@ IPTR MonitorClass__MM_SetPointerShape(Class *cl, Object *obj, struct msSetPointe
     res = HIDD_Gfx_SetCursorShape(data->handle->gfxhidd, HIDD_BM_OBJ(bm), msg->pointer->xoffset, msg->pointer->yoffset);
     DEBUG_POINTER(bug("[Monitor] %s: SetCursorShape() returned %d\n", __func__, res));
     if (res) {
+        struct SharedPointer *old;
+        ULONG lock;
+
+        /* The monitor holds a reference to the pointer it shows. Without one,
+           CloseScreen() freed the pointer of the screen while it was still
+           shown, and SetPointerPos() wrote to the freed sprite */
+        ObtainSharedPointer(msg->pointer, IntuitionBase);
+        lock = LockIBase(0);
+        old = data->pointer;
         data->pointer = msg->pointer;
+        UnlockIBase(lock);
         /* Fix up sprite position incase the hotspot changed */
         SetPointerPos(data, IntuitionBase);
+        if (old)
+            ReleaseSharedPointer(old, IntuitionBase);
     }
 
     return res;
