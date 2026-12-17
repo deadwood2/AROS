@@ -21,6 +21,7 @@
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
 #include <string.h>
+#include <unistd.h>
 #include "../../arch/all-runtime/hidd/x11/x11_intui_bridge.h"
 #define X11_TYPES_H
 #include "../../arch/all-hosted/hidd/x11/x11.h"
@@ -53,6 +54,8 @@ enum
     ATOM__IWM_SCREEN_TITLE,
 
     ATOM_XdndAware,
+
+    ATOM__AXRT_WINDOW,
 
     ATOM_LAST
 };
@@ -384,6 +387,8 @@ VOID StartupIntuitionX(struct IntuitionBase *IntuitionBase)
     atoms[ATOM__IWM_SCREEN_TITLE]           = XInternAtom(xd, "_IWM_SCREEN_TITLE",              True);
 
     atoms[ATOM_XdndAware]                   = XInternAtom(xd, "XdndAware",                      False);
+
+    atoms[ATOM__AXRT_WINDOW]                = XInternAtom(xd, "_AXRT_WINDOW",                   False);
 
     if ((atoms[ATOM__NET_CLOSE_WINDOW] == None) && (atoms[ATOM__NET_MOVERESIZE_WINDOW] == None))
     {
@@ -976,6 +981,20 @@ VOID OpenXWindow(struct Window *win, struct Gadget *gadgets, struct BitMap **win
     {
         Atom version = 5;
         XChangeProperty(xd, xw, atoms[ATOM_XdndAware], XA_ATOM, 32, PropModeReplace, (unsigned char *) &version, 1);
+    }
+
+    /* _AXRT_WINDOW: the process and the Intuition window of this X window
+       (CARDINAL: pid, low and high 32 bits of the struct Window address).
+       A Linux helper of the program, e.g. a dialog of the desktop, finds
+       the X window of an Intuition window by it and makes itself transient
+       for that window. */
+    {
+        unsigned long data[3];
+
+        data[0] = (unsigned long) getpid();
+        data[1] = (unsigned long) ((IPTR) win & 0xffffffffUL);
+        data[2] = (unsigned long) (((UQUAD)(IPTR) win) >> 32);
+        XChangeProperty(xd, xw, atoms[ATOM__AXRT_WINDOW], XA_CARDINAL, 32, PropModeReplace, (unsigned char *) data, 3);
     }
 
     int_completewindowopening(xw, win->WScreen->RastPort.BitMap, win->Width, win->Height, windowBitMap, layerInfo, IntuitionBase);
