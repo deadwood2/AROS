@@ -357,13 +357,31 @@ AROS_UFH3(VOID, FRTagHook,
                 break;
 
             case ASLFR_RejectPattern:
+                /* Choosers can be reused after the caller's temporary
+                   compiled pattern has gone away. */
                 if (tidata)
-                    ifreq->ifr_RejectPattern = (STRPTR)tidata;
+                {
+                    new = VecPooledCloneString((STRPTR)tidata, NULL, GetIR(ifreq)->ir_MemPool, AslBase);
+                    if (new)
+                    {
+                        MyFreeVecPooled(ifreq->ifr_RejectPattern, AslBase);
+                        ifreq->ifr_RejectPattern = new;
+                    }
+                }
                 break;
 
             case ASLFR_AcceptPattern:
+                /* Choosers can be reused after the caller's temporary
+                   compiled pattern has gone away. */
                 if (tidata)
-                    ifreq->ifr_AcceptPattern = (STRPTR)tidata;
+                {
+                    new = VecPooledCloneString((STRPTR)tidata, NULL, GetIR(ifreq)->ir_MemPool, AslBase);
+                    if (new)
+                    {
+                        MyFreeVecPooled(ifreq->ifr_AcceptPattern, AslBase);
+                        ifreq->ifr_AcceptPattern = new;
+                    }
+                }
                 break;
 
             case ASLFR_FilterDrawers:
