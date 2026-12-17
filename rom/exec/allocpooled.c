@@ -67,11 +67,23 @@
 {
     AROS_LIBFUNC_INIT
 
+    struct Pool *pool = &((struct ProtectedPool *)poolHeader)->pool;
+    struct PoolBlock *block;
+
     /* 0-sized allocation results in returning NULL (API guarantee) */
     if(!memSize)
         return NULL;
 
-    return nommu_AllocMem(memSize, ((struct ProtectedPool *)poolHeader)->pool.Requirements, NULL, SysBase);
+    /* A block of its own, linked into the pool so that DeletePool() frees it */
+    block = nommu_AllocMem(memSize + sizeof(struct PoolBlock), pool->Requirements, NULL, SysBase);
+    if (!block)
+        return NULL;
+    block->Size = memSize;
+    EXEC_SPINLOCK_LOCK(&pool->BlockLock, NULL, SPINLOCK_MODE_WRITE);
+    ADDTAIL((struct List *)&pool->BlockList, (struct Node *)&block->Node);
+    EXEC_SPINLOCK_UNLOCK(&pool->BlockLock);
+
+    return block + 1;
 
     AROS_LIBFUNC_EXIT
     

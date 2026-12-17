@@ -53,14 +53,19 @@
 {
     AROS_LIBFUNC_INIT
 
-    struct MemHeaderExt *mhe = (struct MemHeaderExt *)poolHeader;
+    struct Pool *pool = &((struct ProtectedPool *)poolHeader)->pool;
+    struct PoolBlock *block;
 
     /* If there is nothing to free do nothing. */
     if(!memSize || !memory)
         return;
 
-    (void)mhe;
-    nommu_FreeMem(memory, memSize, NULL, SysBase);
+    /* Take the block out of the pool's list (see AllocPooled()) */
+    block = (struct PoolBlock *)memory - 1;
+    EXEC_SPINLOCK_LOCK(&pool->BlockLock, NULL, SPINLOCK_MODE_WRITE);
+    REMOVE((struct Node *)&block->Node);
+    EXEC_SPINLOCK_UNLOCK(&pool->BlockLock);
+    nommu_FreeMem(block, block->Size + sizeof(struct PoolBlock), NULL, SysBase);
 
     AROS_LIBFUNC_EXIT
 } /* FreePooled */

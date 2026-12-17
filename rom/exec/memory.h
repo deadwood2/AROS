@@ -9,6 +9,7 @@
 #include <exec/lists.h>
 #include <exec/semaphores.h>
 #include <exec/memory.h>
+#include <aros/types/spinlock_s.h>
 #include <stddef.h>
 
 #if defined(__AROSEXEC_SMP__)
@@ -43,6 +44,20 @@ struct Pool
     ULONG Requirements;
     ULONG PuddleSize;
     ULONG PoolMagic;
+    /*
+     * AxRT: AllocPooled() takes every block from the host allocator; the
+     * blocks are linked here so that DeletePool() frees them.
+     */
+    struct MinList BlockList;
+    spinlock_t     BlockLock;
+};
+
+/* AxRT: in front of every AllocPooled() block, 32 bytes keep the alignment */
+struct PoolBlock
+{
+    struct MinNode Node;
+    IPTR           Size;
+    IPTR           Pad;
 };
 
 struct ProtectedPool

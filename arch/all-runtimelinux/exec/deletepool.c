@@ -52,7 +52,17 @@
 
     ASSERT_VALID_PTR_OR_NULL(poolHeader);
 
-    nommu_FreeMem(poolHeader, sizeof(struct ProtectedPool), NULL, NULL);
+    if (poolHeader)
+    {
+        struct Pool *pool = &((struct ProtectedPool *)poolHeader)->pool;
+        struct PoolBlock *block;
+
+        /* Everything allocated from the pool and not freed yet goes too */
+        while ((block = (struct PoolBlock *)REMHEAD((struct List *)&pool->BlockList)))
+            nommu_FreeMem(block, block->Size + sizeof(struct PoolBlock), NULL, SysBase);
+
+        nommu_FreeMem(poolHeader, sizeof(struct ProtectedPool), NULL, NULL);
+    }
 
     AROS_LIBFUNC_EXIT
 } /* DeletePool */

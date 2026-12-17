@@ -78,7 +78,14 @@
     AROS_LIBFUNC_INIT
 
     struct ProtectedPool *pool = nommu_AllocMem(sizeof(struct ProtectedPool), requirements, NULL, NULL);
-    pool->pool.Requirements = requirements;
+
+    if (pool)
+    {
+        pool->pool.Requirements = requirements;
+        /* Blocks of AllocPooled(), freed by DeletePool() */
+        NEWLIST((struct List *)&pool->pool.BlockList);
+        EXEC_SPINLOCK_INIT(&pool->pool.BlockLock);
+    }
     return pool;
 
     AROS_LIBFUNC_EXIT
