@@ -206,6 +206,17 @@ int EmulNotify_AddWatch(int fd, const char *hostpath)
     return inotify_add_watch(fd, hostpath, EMUL_NOTIFY_MASK);
 }
 
+/*
+ * The parent of a watched directory. A directory that a process still has
+ * open (a lock of this handler is an open directory) gets IN_DELETE_SELF
+ * only after the last close, but its parent hears the deletion at once.
+ * IN_MASK_ADD keeps the events of a watch the parent may have of its own.
+ */
+int EmulNotify_AddParentWatch(int fd, const char *hostpath)
+{
+    return inotify_add_watch(fd, hostpath, IN_DELETE | IN_MOVED_FROM | IN_MASK_ADD);
+}
+
 void EmulNotify_RmWatch(int fd, int wd)
 {
     inotify_rm_watch(fd, wd);

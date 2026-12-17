@@ -68,6 +68,7 @@ struct emul_nevent
 };
 int  EmulNotify_Init(void);
 int  EmulNotify_AddWatch(int fd, const char *hostpath);
+int  EmulNotify_AddParentWatch(int fd, const char *hostpath);
 void EmulNotify_RmWatch(int fd, int wd);
 int  EmulNotify_Read(int fd, struct emul_nevent *events, int max);
 void EmulNotify_Close(int fd);

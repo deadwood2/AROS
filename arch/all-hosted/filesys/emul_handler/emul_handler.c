@@ -710,7 +710,8 @@ static struct filehandle *new_volume(struct emulbase *emulbase, const char *path
  * ACTION_ADD_NOTIFY on top of Linux inotify (AxRT). A reader task waits for
  * host events and queues them; the handler process turns them into the
  * NotifyRequest's message or signal. A request on a directory fires for any
- * change inside it; a request on a file watches the parent directory and
+ * change inside it, and for its own deletion or move, which its parent
+ * directory reports; a request on a file watches the parent directory and
  * fires for that name. NRF_WAIT_REPLY sends one message at a time and
  * remembers a change that arrives meanwhile.
  */
@@ -723,6 +724,7 @@ struct emul_nwatch
     struct MinNode node;
     int wd;
     struct MinList reqs;
+    int parents;                    /* directory requests it is the parent of */
 };
 
 struct emul_nreq
@@ -731,6 +733,8 @@ struct emul_nreq
     struct NotifyRequest *nr;
     struct emul_nwatch *watch;
     char *filename;                 /* NULL: the directory itself */
+    struct emul_nwatch *parent;     /* a directory: the watch of its parent */
+    char *dirname;                  /* a directory: its name in the parent */
     BOOL pending;
 };
 
@@ -905,14 +909,75 @@ static void notify_events(struct emul_notify *en)
 
             for (i = 0; i < n && !hit; i++)
             {
-                if (ev[i].wd != w->wd)
-                    continue;
-                if (!req->filename || (!ev[i].dir && !strcmp(ev[i].name, req->filename)))
+                if (ev[i].wd == w->wd &&
+                    (!req->filename || (!ev[i].dir && !strcmp(ev[i].name, req->filename))))
+                    hit = TRUE;
+
+                /* The directory itself deleted or moved away */
+                else if (req->parent && ev[i].wd == req->parent->wd && !ev[i].dir &&
+                         !strcmp(ev[i].name, req->dirname))
                     hit = TRUE;
             }
             if (hit)
                 notify_send(en, req);
         }
+    }
+}
+
+/* The watch of an inotify descriptor, a new one if there is none yet:
+   inotify returns the same descriptor for the same directory */
+static struct emul_nwatch *notify_watch(struct emul_notify *en, int wd)
+{
+    struct emul_nwatch *w;
+
+    ForeachNode(&en->watches, w)
+        if (w->wd == wd)
+            return w;
+    if (!(w = AllocVec(sizeof(*w), MEMF_PUBLIC | MEMF_CLEAR)))
+    {
+        EmulNotify_RmWatch(en->fd, wd);
+        return NULL;
+    }
+    w->wd = wd;
+    NEWLIST((struct List *)&w->reqs);
+    AddTail((struct List *)&en->watches, (struct Node *)&w->node);
+    return w;
+}
+
+/* A watch no request uses, also not as a parent, goes */
+static void notify_watch_release(struct emul_notify *en, struct emul_nwatch *w)
+{
+    if (!IsListEmpty((struct List *)&w->reqs) || w->parents)
+        return;
+    EmulNotify_RmWatch(en->fd, w->wd);
+    Remove((struct Node *)&w->node);
+    FreeVec(w);
+}
+
+/* A directory also watches its parent, which hears the deletion of a
+   directory a process still has open at once (no parent: nothing) */
+static void notify_add_parent(struct emul_notify *en, struct emul_nreq *req, const char *host)
+{
+    const char *slash = strrchr(host, '/');
+    char *parent;
+    int wd, len;
+
+    if (!slash || !slash[1] || !(req->dirname = AllocVec(strlen(slash + 1) + 1, MEMF_ANY)))
+        return;
+    strcpy(req->dirname, slash + 1);
+    len = (slash == host) ? 1 : slash - host;
+    if ((parent = AllocVec(len + 1, MEMF_ANY)))
+    {
+        CopyMem(host, parent, len);
+        parent[len] = 0;
+        if ((wd = EmulNotify_AddParentWatch(en->fd, parent)) >= 0 && (req->parent = notify_watch(en, wd)))
+            req->parent->parents++;
+        FreeVec(parent);
+    }
+    if (!req->parent)
+    {
+        FreeVec(req->dirname);
+        req->dirname = NULL;
     }
 }
 
@@ -963,37 +1028,21 @@ static LONG notify_add(struct filehandle *fhv, struct NotifyRequest *nr, SIPTR *
             *slash = 0;
     }
 
-    wd = EmulNotify_AddWatch(en->fd, host);
-    FreeVec(host);
-    if (wd < 0)
+    if ((wd = EmulNotify_AddWatch(en->fd, host)) < 0 || !(w = notify_watch(en, wd)))
     {
+        FreeVec(host);
         FreeVec(req->filename);
         FreeVec(req);
-        *err = ERROR_OBJECT_NOT_FOUND;
+        *err = (wd < 0) ? ERROR_OBJECT_NOT_FOUND : ERROR_NO_FREE_STORE;
         return DOSFALSE;
-    }
-
-    /* inotify returns the same descriptor for the same directory */
-    ForeachNode(&en->watches, w)
-        if (w->wd == wd)
-            break;
-    if (!w->node.mln_Succ)
-    {
-        if (!(w = AllocVec(sizeof(*w), MEMF_PUBLIC | MEMF_CLEAR)))
-        {
-            FreeVec(req->filename);
-            FreeVec(req);
-            *err = ERROR_NO_FREE_STORE;
-            return DOSFALSE;
-        }
-        w->wd = wd;
-        NEWLIST((struct List *)&w->reqs);
-        AddTail((struct List *)&en->watches, (struct Node *)&w->node);
     }
 
     req->nr = nr;
     req->watch = w;
     AddTail((struct List *)&w->reqs, (struct Node *)&req->node);
+    if (!req->filename)
+        notify_add_parent(en, req, host);
+    FreeVec(host);
 
     if (nr->nr_Flags & NRF_NOTIFY_INITIAL)
         notify_send(en, req);
@@ -1005,7 +1054,7 @@ static LONG notify_add(struct filehandle *fhv, struct NotifyRequest *nr, SIPTR *
 static void notify_remove(struct filehandle *fhv, struct NotifyRequest *nr)
 {
     struct emul_notify *en = fhv->notify;
-    struct emul_nwatch *w;
+    struct emul_nwatch *w, *parent;
     struct emul_nreq *req;
     struct emul_nmsg *m;
 
@@ -1028,15 +1077,17 @@ static void notify_remove(struct filehandle *fhv, struct NotifyRequest *nr)
             }
 
             Remove((struct Node *)&req->node);
+            parent = req->parent;
+            if (parent)
+                parent->parents--;
             FreeVec(req->filename);
+            FreeVec(req->dirname);
             FreeVec(req);
 
-            if (IsListEmpty((struct List *)&w->reqs))
-            {
-                EmulNotify_RmWatch(en->fd, w->wd);
-                Remove((struct Node *)&w->node);
-                FreeVec(w);
-            }
+            /* (a directory linked into itself is its own parent) */
+            notify_watch_release(en, w);
+            if (parent && parent != w)
+                notify_watch_release(en, parent);
             return;
         }
     }
