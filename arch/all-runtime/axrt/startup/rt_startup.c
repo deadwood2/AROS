@@ -71,6 +71,36 @@ static void __Abort()
 
 #define ENV_AXRT_ROOT   "AXRT_ROOT"
 
+/* The Resident of a kickstart module, which is loaded for it; when the
+   module does not load (the dynamic loader can refuse it, for example one
+   that asks for an executable stack on glibc 2.41) or has no
+   __get_resident, the reason goes to stderr and the program ends */
+static struct Resident *LoadResident(CONST_STRPTR path)
+{
+    void *(*__get_resident)();
+    void *__so_handle;
+    const char *error;
+
+    __so_handle = dlopen(path, RTLD_LAZY);
+    if (__so_handle == NULL)
+    {
+        error = dlerror();
+        fprintf(stderr, "<<ERROR>>: Failed to load kickstart module %s: %s\n", path, error ? error : "unknown error");
+        __Abort();
+    }
+    dlerror();
+    __get_resident = (void *(*)())dlsym(__so_handle, "__get_resident");
+    error = dlerror();
+    if (error != NULL || __get_resident == NULL)
+    {
+        fprintf(stderr, "<<ERROR>>: Failed to get Resident from module %s: %s\n", path,
+            error ? error : "__get_resident is NULL");
+        __Abort();
+    }
+
+    return (struct Resident *)(__get_resident)();
+}
+
 static ULONG Kickstart_Count = (sizeof(Kickstart)/sizeof(Kickstart[0]));
 
 static void _sort(struct Resident **RomTag, ULONG num)
@@ -100,15 +130,12 @@ static void _sort(struct Resident **RomTag, ULONG num)
 static struct ExecBase * EarlyExecInit()
 {
     STRPTR root = getenv(ENV_AXRT_ROOT);
-    void *(*__get_resident)();
     TEXT path[512] = { 0 };
 
     if (root) strncat(path, root, strlen(root));
     strncat(path, Kickstart[0], strlen(Kickstart[0]));
 
-    void *__so_handle = dlopen(path, RTLD_LAZY);
-    __get_resident = (void *(*)(void *))dlsym(__so_handle, "__get_resident");
-    struct Resident *Exec_resident = (struct Resident *)(__get_resident)();
+    struct Resident *Exec_resident = LoadResident(path);
 
     return AROS_UFC3(struct ExecBase *, Exec_resident->rt_Init,
                 AROS_UFCA(struct MemHeader *, NULL, D0),
@@ -121,7 +148,6 @@ static void InitKickstart(struct ExecBase *SysBase)
     LONG i = 0;
     struct Resident ** resList = AllocMem(sizeof(struct Resident *) * Kickstart_Count, MEMF_PUBLIC | MEMF_CLEAR);
     STRPTR root = getenv(ENV_AXRT_ROOT);
-    void *(*__get_resident)();
 
     while (Kickstart[i] != NULL)
     {
@@ -129,20 +155,7 @@ static void InitKickstart(struct ExecBase *SysBase)
         if (root) strncat(path, root, strlen(root));
         strncat(path, Kickstart[i], strlen(Kickstart[i]));
 
-        void *__so_handle = dlopen(path, RTLD_LAZY);
-        if (__so_handle == NULL)
-        {
-            printf("<<ERROR>>: Failed to load kickstart module %s\n", path);
-            __Abort();
-        }
-        __get_resident = (void *(*)())dlsym(__so_handle, "__get_resident");
-        if (__get_resident == NULL)
-        {
-            printf("<<ERROR>>: Failed to get Resident from module %s\n", path);
-            __Abort();
-        }
-
-        resList[i] = (struct Resident *)(__get_resident)();
+        resList[i] = LoadResident(path);
 
         i++;
     }
