@@ -316,7 +316,10 @@ void internal_ChildFree(APTR tid, struct DosLibrary * DOSBase);
     {
         if (__is_process(me) && me->pr_CurrentDir)
         {
-            curdir = Lock("", SHARED_LOCK);
+            /* A copy of the lock, as on AmigaOS: Lock("") opens the
+               directory again by its path, which fails once a host program
+               has deleted it, and then no process could be started */
+            curdir = DupLock(me->pr_CurrentDir);
             ERROR_IF(!curdir);
 
             defaults[8].ti_Data = (IPTR)curdir;
