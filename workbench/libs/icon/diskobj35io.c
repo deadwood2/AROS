@@ -249,9 +249,16 @@ STATIC BOOL ReadARGB35(struct DiskObject *icon, struct IFFHandle *iff, struct Fi
     argb = AllocMemIcon(icon, size, MEMF_PUBLIC, IconBase);
     if (!argb) goto fail;
  
-    zsize = AROS_BE2WORD(*((UWORD *)(src + 6))) + 1;
+    /* The header of 10 bytes (WriteARGB35()) holds the compressed size - 1
+     * as a ULONG; the data cannot go past the chunk */
+    if (chunksize < 10) goto fail;
+    zsize = AROS_BE2LONG(*((ULONG *)(src + 4)));
+    if (zsize >= (ULONG)chunksize - 10)
+        zsize = chunksize - 10;
+    else
+        zsize++;
     err = uncompress(argb, &size, src + 10, zsize);
-    if (err != Z_OK) {
+    if (err != Z_OK || size != (uLongf)(imagew * imageh * 4)) {
         D(bug("%s: Can't uncompress %d ARGB bytes: %s\n", __func__, zsize, zError(err)));
         goto fail;
     }
@@ -707,21 +714,24 @@ static UBYTE *Encode35(struct DiskObject *icon, ULONG depth, UBYTE *dtype, LONG 
 
 /****************************************************************************************/
 
+/* ARGB is the image itself (ni_Image[n].ARGB), Width x Height x 4 bytes. The
+ * chunk starts with a header of 10 bytes, big-endian: ULONG compression type
+ * (always 1), ULONG compressed size - 1 and UWORD reserved (always 0); the
+ * zlib data follows (ReadARGB35()). A structure for the header would take
+ * padding after its last field on targets that align ULONG to 4 bytes */
 static BOOL WriteARGB35(struct IFFHandle *iff, struct NativeIcon *icon,
-                        APTR ARGB, struct IconBase *IconBase)
+                        CONST_APTR ARGB, struct IconBase *IconBase)
 {
-    struct ARGB35_Header {
-        ULONG ztype;    /* Always 1 */
-        ULONG zsize;    /* Compressed size, -1 */
-        UWORD resv;     /* Always 0 */
-    } ahdr;
+    UBYTE ahdr[10];
+    ULONG field;
     Bytef *zdest;
     uLongf zsize, size;
     int err;
     BOOL ok = FALSE;
 
-    /* Assume uncompressible.. */
-    zsize = size = icon->ni_Face.Width * icon->ni_Face.Height * 4;
+    size = icon->ni_Face.Width * icon->ni_Face.Height * 4;
+    /* With room for data that does not compress */
+    zsize = compressBound(size);
 
     zdest = AllocVec(zsize, MEMF_ANY);
     if (!zdest)
@@ -733,15 +743,17 @@ static BOOL WriteARGB35(struct IFFHandle *iff, struct NativeIcon *icon,
         goto exit;
     }
 
-    ahdr.ztype = AROS_LONG2BE(1);
-    ahdr.zsize = AROS_LONG2BE(zsize - 1);
-    ahdr.resv = AROS_WORD2BE(0);
+    field = AROS_LONG2BE(1);
+    memcpy(ahdr, &field, 4);
+    field = AROS_LONG2BE(zsize - 1);
+    memcpy(ahdr + 4, &field, 4);
+    ahdr[8] = ahdr[9] = 0;
 
     if (!PushChunk(iff, ID_ICON, ID_ARGB, IFFSIZE_UNKNOWN))
     {
         ok = TRUE;
 
-        if ((WriteChunkBytes(iff, &ahdr, sizeof(ahdr)) != sizeof(ahdr)) ||
+        if ((WriteChunkBytes(iff, ahdr, sizeof(ahdr)) != sizeof(ahdr)) ||
             (WriteChunkBytes(iff, zdest, zsize) != zsize))
         {
             ok = FALSE;
@@ -955,12 +967,12 @@ BOOL WriteIcon35(struct NativeIcon *icon, struct Hook *streamhook,
 
                         if (icon->ni_Image[0].ARGB)
                         {
-                            if (WriteARGB35(iff, icon, &icon->ni_Image[0].ARGB, IconBase))
+                            if (WriteARGB35(iff, icon, icon->ni_Image[0].ARGB, IconBase))
                             {
                                 D(bug("WriteIcon35. WriteImage35() of 1st image ok.\n"));
                                 if (icon->ni_Image[1].ARGB)
                                 {
-                                        if (WriteARGB35(iff, icon, &icon->ni_Image[1].ARGB, IconBase))
+                                        if (WriteARGB35(iff, icon, icon->ni_Image[1].ARGB, IconBase))
                                         {
                                             D(bug("WriteIcon35. WriteImage35() of 2nd image ok.\n"));
                                             ok = TRUE;
@@ -968,7 +980,7 @@ BOOL WriteIcon35(struct NativeIcon *icon, struct Hook *streamhook,
                                 } else {
                                     ok = TRUE;
                                 }
-                            } /* if (WriteARGB35(iff, icon, &icon->ni_Image[0].ARGB, IconBase) */
+                            } /* if (WriteARGB35(iff, icon, icon->ni_Image[0].ARGB, IconBase) */
                         } /* if (icon->ni_Image[0].ARGB) */
 
                     } /* if (WriteChunkBytes(iff, &fc, sizeof(fc)) == sizeof(fc)) */
