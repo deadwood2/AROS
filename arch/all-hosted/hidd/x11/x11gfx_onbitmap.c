@@ -596,13 +596,19 @@ VOID X11BM_UpdateOverlay(struct bitmap_data *data, WORD x, WORD y, WORD width, W
     XOVCALL(XDestroyRegion, area);
     XOVCALL(XDestroyRegion, shown);
 
-    /* Nothing shown: an empty shape, so that the next frame of a moving image
-       does not have to map the window again */
+    /* Nothing shown: an empty shape, and the window moves off the screen at
+       1x1. A compositing window manager (marco) goes on painting the last
+       contents of a window whose shape became empty; a move makes it repaint
+       the area. The window stays mapped, so that the next frame of a moving
+       image does not have to map it again */
     if (XOVCALL(XEmptyRegion, (Region)data->ov_region))
     {
         if (data->ov_state == 2)
+        {
             XSHAPECALL(XShapeCombineRectangles, data->display, WINDRAWABLE(data), OV_SHAPE_BOUNDING, 0, 0, NULL, 0,
                 OV_SHAPE_SET, OV_UNSORTED);
+            XOVCALL(XMoveResizeWindow, data->display, WINDRAWABLE(data), -1, -1, 1, 1);
+        }
         return;
     }
 
