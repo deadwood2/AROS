@@ -72,8 +72,8 @@ static char *allocPath(char *str, APTR WorkbenchBase);
     struct AppMessage *am;
     struct WBArg *wbargs;
     struct MsgPort *reply;
-    BOOL success = FALSE, sent = FALSE, fail = FALSE;
-    ULONG i;
+    BOOL success = FALSE, sent = FALSE;
+    ULONG i, count = 0;
 
     if (numfiles == 0) return FALSE;
 
@@ -82,23 +82,24 @@ static char *allocPath(char *str, APTR WorkbenchBase);
     reply = CreateMsgPort();
     if (am && wbargs && reply)
     {
-        /* Lock the parent directories before the Workbench lock: Lock() may take a while */
+        /* Each WBArg needs a parent directory lock and a file name. */
         for (i = 0; i < numfiles; i++)
         {
             char *path = allocPath(files[i], WorkbenchBase);
-
-            wbargs[i].wa_Name = FilePart(files[i]);
             if (path)
             {
-                wbargs[i].wa_Lock = Lock(path, SHARED_LOCK);
-                if (wbargs[i].wa_Lock == BNULL) fail = TRUE;
+                BPTR lock = Lock(path, SHARED_LOCK);
                 FreeVec(path);
+                if (lock)
+                {
+                    wbargs[count].wa_Lock = lock;
+                    wbargs[count].wa_Name = FilePart(files[i]);
+                    count++;
+                }
             }
-            else
-                fail = TRUE;
         }
 
-        if (!fail)
+        if (count > 0)
         {
             struct Node *s;
 
@@ -109,7 +110,7 @@ static char *allocPath(char *str, APTR WorkbenchBase);
 
                 if (aw->aw_Window != win)
                     continue;
-                am->am_NumArgs = numfiles;
+                am->am_NumArgs = count;
                 am->am_ArgList = wbargs;
                 am->am_ID = aw->aw_ID;
                 am->am_UserData = aw->aw_UserData;
@@ -139,10 +140,8 @@ static char *allocPath(char *str, APTR WorkbenchBase);
             }
         }
 
-        for (i = 0; i < numfiles; i++)
-        {
-            if (wbargs[i].wa_Lock) UnLock(wbargs[i].wa_Lock);
-        }
+        for (i = 0; i < count; i++)
+            UnLock(wbargs[i].wa_Lock);
     }
     if (reply)
         DeleteMsgPort(reply);
