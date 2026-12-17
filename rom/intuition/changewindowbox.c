@@ -7,6 +7,7 @@
 
 #include "intuition_intern.h"
 #include "inputhandler_actions.h"
+#include "intuition_x.h"
 
 struct ChangeWindowBoxActionMsg
 {
@@ -112,5 +113,22 @@ static VOID int_changewindowbox(struct ChangeWindowBoxActionMsg *msg,
     }
     if (msg->height > window->WScreen->Height) msg->height = window->WScreen->Height;
 
-    DoMoveSizeWindow(window, msg->left, msg->top, msg->width, msg->height, TRUE, IntuitionBase);
+    /* Without a size gadget the limits do not bind ChangeWindowBox(), but they
+       are the size hints of the X window (XWindowLimits()), within which the
+       window manager keeps it: widen them to the new size first */
+    if (msg->width < window->MinWidth || msg->width > (UWORD)window->MaxWidth ||
+        msg->height < window->MinHeight || msg->height > (UWORD)window->MaxHeight)
+    {
+        if (msg->width < window->MinWidth) window->MinWidth = msg->width;
+        if (msg->width > (UWORD)window->MaxWidth) window->MaxWidth = msg->width;
+        if (msg->height < window->MinHeight) window->MinHeight = msg->height;
+        if (msg->height > (UWORD)window->MaxHeight) window->MaxHeight = msg->height;
+        XWindowLimits(window, IntuitionBase);
+    }
+
+    /* As in MoveWindow() and ZipWindow(): the window manager moves and sizes
+       the X window, and its ConfigureNotify completes the change in
+       Intuition (FROMX11_WINDOWPOSSIZE) */
+    SendToWM_Move(window, msg->left, msg->top, IntuitionBase);
+    SendToWM_Resize(window, msg->width, msg->height, IntuitionBase);
 }

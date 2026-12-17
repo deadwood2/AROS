@@ -925,6 +925,10 @@ VOID XWindowLimits(struct Window *win, struct IntuitionBase *IntuitionBase)
 
     XSetWMNormalHints(xd, xw, hints);
     XFree(hints);
+
+    /* The window manager has to have the hints before a request to size the
+       window, which goes through another connection (ChangeWindowBox()) */
+    XSync(xd, False);
 }
 
 
