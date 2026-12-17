@@ -153,6 +153,32 @@ struct xcursor_func {
     Cursor (*XcursorImageLoadCursor) ( Display * , const XcursorImage * );
 };
 
+/*
+ * AxRT: the screen overlay (X11BM_UpdateOverlay) needs regions and the
+ * SHAPE extension. Both tables are optional: without them, or without
+ * libXext, the overlay stays off.
+ */
+struct x11ov_func {
+    Region (*XCreateRegion) ( void );
+    int (*XDestroyRegion) ( Region );
+    int (*XUnionRectWithRegion) ( XRectangle* , Region , Region );
+    int (*XUnionRegion) ( Region , Region , Region );
+    int (*XSubtractRegion) ( Region , Region , Region );
+    int (*XEmptyRegion) ( Region );
+    int (*XRaiseWindow) ( Display* , Window );
+    int (*XMoveResizeWindow) ( Display* , Window , int , int , unsigned int , unsigned int );
+    int (*XClipBox) ( Region , XRectangle* );
+};
+
+struct xshape_func {
+    void (*XShapeCombineRegion) ( Display* , Window , int , int , int , Region , int );
+    void (*XShapeCombineRectangles) ( Display* , Window , int , int , int , XRectangle* , int , int , int );
+};
+
+extern struct x11ov_func x11ov_func;
+extern struct xshape_func xshape_func;
+extern BOOL x11_overlay_ok;
+
 extern void *xf86vm_handle;
 extern struct xf86vm_func xf86vm_func;
 
@@ -170,6 +196,7 @@ extern struct libc_func libc_func;
 #define LIBC_SOFILE   "libc.so.6"
 #define XF86VM_SOFILE "libXxf86vm.so.1"
 #define XCURSOR_SOFILE "libXcursor.so.1"
+#define XEXT_SOFILE   "libXext.so.6"
 #endif
 
 #ifdef HOST_OS_darwin
@@ -189,6 +216,8 @@ extern struct libc_func libc_func;
 #define XVMCALL(func,...) (xf86vm_func.func(__VA_ARGS__))
 #define XCCALL(func,...) (xcursor_func.func(__VA_ARGS__))
 #define XCALL(func,...) (x11_func.func(__VA_ARGS__))
+#define XOVCALL(func,...) (x11ov_func.func(__VA_ARGS__))
+#define XSHAPECALL(func,...) (xshape_func.func(__VA_ARGS__))
 #define CCALL(func,...) (libc_func.func(__VA_ARGS__))
 
 #endif

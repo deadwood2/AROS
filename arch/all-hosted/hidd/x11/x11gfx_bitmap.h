@@ -29,11 +29,18 @@ struct bitmap_data
     IPTR            height;
     OOP_Object      *gfxhidd;       /* Cached owner, for ModeID switch    */
     Drawable        windowdrawable; /* Explicit pointer to window drawable for BMDF_FRAMEBUFFER */
+    APTR            ov_region;      /* AxRT screen overlay: shown pixels, a Region (X11BM_UpdateOverlay) */
+    unsigned long   ov_key;         /* screen background, the transparent value */
+    UBYTE           ov_state;       /* 0 not set up, 1 created, 2 mapped; window in windowdrawable */
+    UWORD           ov_width;       /* visible screen, from the screen fill */
+    UWORD           ov_height;
+    UWORD           ov_bar;         /* rows of the screen bar, kept out; 0xFFFF until known */
 };
 
 #define BMDF_COLORMAP_ALLOCED   1
 #define BMDF_FRAMEBUFFER        2
 #define BMDF_BACKINGSTORE       4
+#define BMDF_SCREENPM           8   /* AxRT: the screen, a pixmap shown through an overlay window */
 
 BOOL X11BM_InitFB(OOP_Class *cl, OOP_Object *o, struct TagItem *attrList);
 BOOL X11BM_NotifyFB(OOP_Class *cl, OOP_Object *o);
@@ -42,6 +49,8 @@ VOID X11BM_DisposeFB(struct bitmap_data *data, struct x11_staticdata *xsd);
 BOOL X11BM_SetMode(struct bitmap_data *data, HIDDT_ModeID modeid, struct x11_staticdata *xsd);
 VOID X11BM_ClearFB(struct bitmap_data *data, HIDDT_Pixel bg);
 VOID X11BM_ExposeFB(struct bitmap_data *data, WORD x, WORD y, WORD width, WORD height);
+VOID X11BM_UpdateOverlay(struct bitmap_data *data, WORD x, WORD y, WORD width, WORD height);
+VOID X11BM_DisposeOverlay(struct bitmap_data *data);
 
 BOOL X11BM_InitPM(OOP_Class *cl, OOP_Object *o, struct TagItem *attrList);
 VOID X11BM_DisposePM(struct bitmap_data *data);

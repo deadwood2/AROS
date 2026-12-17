@@ -18,6 +18,11 @@ void *xcursor_handle = NULL;
 #endif
 
 struct x11_func x11_func;
+struct x11ov_func x11ov_func;
+struct xshape_func xshape_func;
+BOOL x11_overlay_ok;
+static void *x11ov_handle = NULL;
+static void *xshape_handle = NULL;
 struct libc_func libc_func;
 struct xf86vm_func xf86vm_func;
 #if !X11SOFTMOUSE
@@ -131,6 +136,27 @@ static const char *x11_func_names[] = {
 #endif
 
 
+static const char *x11ov_func_names[] = {
+    "XCreateRegion",
+    "XDestroyRegion",
+    "XUnionRectWithRegion",
+    "XUnionRegion",
+    "XSubtractRegion",
+    "XEmptyRegion",
+    "XRaiseWindow",
+    "XMoveResizeWindow",
+    "XClipBox"
+};
+
+#define X11OV_NUM_FUNCS (9)
+
+static const char *xshape_func_names[] = {
+    "XShapeCombineRegion",
+    "XShapeCombineRectangles"
+};
+
+#define XSHAPE_NUM_FUNCS (2)
+
 static const char *libc_func_names[] = {
 #if USE_XSHM
     "ftok",
@@ -215,6 +241,13 @@ static int x11_hostlib_init(LIBBASETYPEPTR LIBBASE)
         return FALSE;
     }
 
+#ifdef XEXT_SOFILE
+    /* Optional: the screen overlay of AxRT */
+    if ((x11ov_handle = x11_hostlib_load_so(X11_SOFILE, x11ov_func_names, X11OV_NUM_FUNCS, (void **) &x11ov_func)) != NULL &&
+        (xshape_handle = x11_hostlib_load_so(XEXT_SOFILE, xshape_func_names, XSHAPE_NUM_FUNCS, (void **) &xshape_func)) != NULL)
+        x11_overlay_ok = TRUE;
+#endif
+
     return TRUE;
 }
 
@@ -235,6 +268,12 @@ static int x11_hostlib_expunge(LIBBASETYPEPTR LIBBASE)
 
     if (libc_handle != NULL)
         HostLib_Close(libc_handle, NULL);
+
+    x11_overlay_ok = FALSE;
+    if (xshape_handle != NULL)
+        HostLib_Close(xshape_handle, NULL);
+    if (x11ov_handle != NULL)
+        HostLib_Close(x11ov_handle, NULL);
 
     return TRUE;
 }

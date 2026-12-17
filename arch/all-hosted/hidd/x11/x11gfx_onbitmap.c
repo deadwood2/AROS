@@ -10,6 +10,7 @@
 #include <proto/utility.h>
 
 #include "x11_types.h"
+#include <X11/Xatom.h>
 #include "x11.h"
 #include "x11_hostlib.h"
 #include "x11gfx_bitmap.h"
@@ -454,6 +455,191 @@ VOID X11BM_ExposeFB(struct bitmap_data *data, WORD x, WORD y, WORD width, WORD h
         XCALL(XCopyArea, data->display, DRAWABLE(data), WINDRAWABLE(data), data->gc,
                 x, y, width, height, x, y);
     }
+}
+
+/****************************************************************************************/
+
+/*
+ * AxRT: every Intuition window is an X window of its own, and the screen is
+ * a pixmap that is never shown, so whatever a program draws into the
+ * screen's RastPort (drag images of DOpus or Zune) would stay invisible.
+ * It becomes visible through an overlay window: override-redirect, with no
+ * input region (the pointer goes to the windows below) and a bounding shape
+ * that covers only the pixels differing from the screen background. The
+ * window is kept to the bounds of those pixels and typed as a drag and drop
+ * window, so a compositor neither shadows nor dims the screen around it.
+ * The background value (bottom right corner) and the visible size come from
+ * the first update at 0,0, the screen fill (the pixmap itself is larger).
+ * Intuition then draws the
+ * screen bar into the bitmap too, and redraws it for every title change;
+ * the bar has an X window of its own, so its rows (the next full-width
+ * update at 0,0) stay out of the overlay. A program restoring the
+ * background behind a moved image makes those pixels transparent again.
+ * Called with the X11 lock held.
+ */
+#define OV_SHAPE_BOUNDING   0   /* X11/extensions/shapeconst.h */
+#define OV_SHAPE_INPUT      2
+#define OV_SHAPE_SET        0
+#define OV_UNSORTED         0
+
+VOID X11BM_UpdateOverlay(struct bitmap_data *data, WORD x, WORD y, WORD width, WORD height)
+{
+    XImage *image;
+    Region shown, area;
+    XRectangle rect;
+    int row, col, start;
+
+    if (!x11_overlay_ok)
+        return;
+
+    if (data->ov_state == 0)
+    {
+        XSetWindowAttributes attr;
+        Window ov;
+
+        /* Wait for the screen fill */
+        if (x != 0 || y != 0)
+            return;
+        if (!(image = XCALL(XGetImage, data->display, DRAWABLE(data), width - 1, height - 1, 1, 1, AllPlanes, ZPixmap)))
+            return;
+        data->ov_key = XGetPixel(image, 0, 0);
+        XDestroyImage(image);
+
+        if (!(data->ov_region = XOVCALL(XCreateRegion)))
+            return;
+        attr.override_redirect = True;
+        attr.background_pixmap = None;
+        attr.border_pixel = 0;
+        data->ov_width = width;
+        data->ov_height = height;
+        data->ov_bar = 0xFFFF;
+        ov = XCALL(XCreateWindow, data->display, DefaultRootWindow(data->display), 0, 0, width, height, 0,
+            DefaultDepth(data->display, data->screen), InputOutput, DefaultVisual(data->display, data->screen),
+            CWOverrideRedirect | CWBackPixmap | CWBorderPixel, &attr);
+        if (!ov)
+        {
+            XOVCALL(XDestroyRegion, (Region)data->ov_region);
+            data->ov_region = NULL;
+            return;
+        }
+        {
+            Atom type = XCALL(XInternAtom, data->display, "_NET_WM_WINDOW_TYPE", False);
+            Atom dnd = XCALL(XInternAtom, data->display, "_NET_WM_WINDOW_TYPE_DND", False);
+
+            XCALL(XChangeProperty, data->display, ov, type, XA_ATOM, 32, PropModeReplace, (unsigned char *)&dnd, 1);
+        }
+        XSHAPECALL(XShapeCombineRectangles, data->display, ov, OV_SHAPE_INPUT, 0, 0, NULL, 0, OV_SHAPE_SET, OV_UNSORTED);
+        XSHAPECALL(XShapeCombineRectangles, data->display, ov, OV_SHAPE_BOUNDING, 0, 0, NULL, 0, OV_SHAPE_SET,
+            OV_UNSORTED);
+        WINDRAWABLE(data) = ov;
+        data->ov_state = 1;
+        return;
+    }
+
+    /* The screen bar: the first full-width update at 0,0 after the fill */
+    if (data->ov_bar == 0xFFFF)
+    {
+        if (x == 0 && y == 0 && width >= data->ov_width * 3 / 4 && height < data->ov_height / 4)
+        {
+            data->ov_bar = height;
+            return;
+        }
+    }
+
+    /* Clip to the visible screen below the bar */
+    if (data->ov_bar != 0xFFFF && y < (WORD)data->ov_bar)
+    {
+        height -= data->ov_bar - y;
+        y = data->ov_bar;
+    }
+    if (x < 0) { width += x; x = 0; }
+    if (y < 0) { height += y; y = 0; }
+    if (x + width > (WORD)data->ov_width) width = data->ov_width - x;
+    if (y + height > (WORD)data->ov_height) height = data->ov_height - y;
+    if (width <= 0 || height <= 0)
+        return;
+
+    if (!(image = XCALL(XGetImage, data->display, DRAWABLE(data), x, y, width, height, AllPlanes, ZPixmap)))
+        return;
+
+    /* Pixels in the updated rectangle that are not background, row by row */
+    shown = XOVCALL(XCreateRegion);
+    area = XOVCALL(XCreateRegion);
+    for (row = 0; row < height; row++)
+    {
+        for (col = 0; col < width;)
+        {
+            if (XGetPixel(image, col, row) == data->ov_key)
+            {
+                col++;
+                continue;
+            }
+            for (start = col; col < width && XGetPixel(image, col, row) != data->ov_key; col++)
+                ;
+            rect.x = x + start;
+            rect.y = y + row;
+            rect.width = col - start;
+            rect.height = 1;
+            XOVCALL(XUnionRectWithRegion, &rect, shown, shown);
+        }
+    }
+    XDestroyImage(image);
+
+    /* The shape loses the rectangle and gains what is drawn there now */
+    rect.x = x;
+    rect.y = y;
+    rect.width = width;
+    rect.height = height;
+    XOVCALL(XUnionRectWithRegion, &rect, area, area);
+    XOVCALL(XSubtractRegion, (Region)data->ov_region, area, (Region)data->ov_region);
+    XOVCALL(XUnionRegion, (Region)data->ov_region, shown, (Region)data->ov_region);
+    XOVCALL(XDestroyRegion, area);
+    XOVCALL(XDestroyRegion, shown);
+
+    /* Nothing shown: an empty shape, so that the next frame of a moving image
+       does not have to map the window again */
+    if (XOVCALL(XEmptyRegion, (Region)data->ov_region))
+    {
+        if (data->ov_state == 2)
+            XSHAPECALL(XShapeCombineRectangles, data->display, WINDRAWABLE(data), OV_SHAPE_BOUNDING, 0, 0, NULL, 0,
+                OV_SHAPE_SET, OV_UNSORTED);
+        return;
+    }
+
+    /* Window over the bounds of the shown pixels, shape relative to it */
+    XOVCALL(XClipBox, (Region)data->ov_region, &rect);
+    XOVCALL(XMoveResizeWindow, data->display, WINDRAWABLE(data), rect.x, rect.y, rect.width, rect.height);
+    XSHAPECALL(XShapeCombineRegion, data->display, WINDRAWABLE(data), OV_SHAPE_BOUNDING, -rect.x, -rect.y,
+        (Region)data->ov_region, OV_SHAPE_SET);
+    if (data->ov_state == 1)
+    {
+        XCALL(XMapRaised, data->display, WINDRAWABLE(data));
+        data->ov_state = 2;
+    }
+    else
+        XOVCALL(XRaiseWindow, data->display, WINDRAWABLE(data));
+
+    /* No backing store: draw the whole window each time (it is small) */
+    XCALL(XSetFunction, data->display, data->gc, GXcopy);
+    XCALL(XCopyArea, data->display, DRAWABLE(data), WINDRAWABLE(data), data->gc, rect.x, rect.y, rect.width,
+        rect.height, 0, 0);
+}
+
+VOID X11BM_DisposeOverlay(struct bitmap_data *data)
+{
+    if (WINDRAWABLE(data))
+    {
+        HostLib_Lock();
+        XCALL(XDestroyWindow, data->display, WINDRAWABLE(data));
+        HostLib_Unlock();
+        WINDRAWABLE(data) = 0;
+    }
+    if (data->ov_region)
+    {
+        XOVCALL(XDestroyRegion, (Region)data->ov_region);
+        data->ov_region = NULL;
+    }
+    data->ov_state = 0;
 }
 
 /****************************************************************************************/

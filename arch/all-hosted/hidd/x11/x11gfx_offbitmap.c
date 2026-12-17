@@ -87,6 +87,10 @@ VOID X11BM_DisposePM(struct bitmap_data *data)
 {
     D(bug("[X11OffBm] %s()\n", __PRETTY_FUNCTION__));
 
+    /* AxRT screen overlay */
+    if (data->flags & BMDF_SCREENPM)
+        X11BM_DisposeOverlay(data);
+
     if (DRAWABLE(data))
     {
         HostLib_Lock();
