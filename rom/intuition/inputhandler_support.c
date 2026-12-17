@@ -716,14 +716,18 @@ struct Gadget *HandleCustomGadgetRetVal(IPTR retval, struct GadgetInfo *gi, stru
             retval = 0;
         }
 
+        gadget->Activation &= ~GACT_ACTIVEGADGET;
+        /* EndRequest() runs synchronously here. This requester gadget has
+           already received GM_GOINACTIVE and must not be aborted again. */
+        if (gi->gi_Requester && iihdata->ActiveGadget == gadget)
+            iihdata->ActiveGadget = NULL;
+
         if (retval & GMR_VERIFY && gi->gi_Requester && gadget->Activation & GACT_ENDGADGET)
         {
             DEBUG_HANDLECUSTOMRETVAL(dprintf("HandleCustomGadgetRetVal: EndRequest\n"));
             EndRequest(gi->gi_Requester, gi->gi_Window);
-            retval = 0;
+            return NULL;
         }
-
-        gadget->Activation &= ~GACT_ACTIVEGADGET;
 
         DEBUG_HANDLECUSTOMRETVAL(dprintf("HandleCustomGadgetRetVal: TabCycle 0x%lx retval 0x%lx\n",
                                          (gadget->Flags & GFLG_TABCYCLE),

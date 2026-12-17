@@ -5,7 +5,10 @@
 
 #include <proto/layers.h>
 #include "intuition_intern.h"
+#include "inputhandler.h"
 #include "inputhandler_actions.h"
+#include "inputhandler_support.h"
+#include <intuition/gadgetclass.h>
 
 #ifdef SKINS
 #   include "mosmisc.h"
@@ -86,8 +89,45 @@ static VOID int_endrequest(struct EndRequestActionMsg *msg,
     struct Window *window = msg->window;
     struct Requester *requester = msg->requester;
     struct Requester *p = window->FirstRequest;
-    // struct IIHData  *iihdata = (struct IIHData *)GetPrivIBase(IntuitionBase)->InputHandler->is_Data;
-    // int i;
+    struct IIHData *iihd = (struct IIHData *)GetPrivIBase(IntuitionBase)->InputHandler->is_Data;
+    struct Gadget *g;
+
+    /*
+     * An active gadget of the requester goes inactive first, as in
+     * CloseWindow(): the caller may free the gadgets as soon as EndRequest()
+     * returns, and the input handler would go on using the freed one.
+     */
+    for (g = requester->ReqGadget; g; g = g->NextGadget)
+    {
+        if (iihd->ActiveGadget != g)
+            continue;
+
+        if ((g->GadgetType & GTYP_GTYPEMASK) == GTYP_CUSTOMGADGET)
+        {
+            struct gpGoInactive gpgi;
+
+            gpgi.MethodID   = GM_GOINACTIVE;
+            gpgi.gpgi_GInfo = &iihd->GadgetInfo;
+            gpgi.gpgi_Abort = 1;
+            Locked_DoMethodA(window, g, (Msg)&gpgi, IntuitionBase);
+
+            if (iihd->ActiveSysGadget)
+            {
+                struct Gadget *sys = iihd->ActiveSysGadget;
+
+                iihd->ActiveSysGadget = NULL;
+                if (IS_BOOPSI_GADGET(sys))
+                    Locked_DoMethodA(window, sys, (Msg)&gpgi, IntuitionBase);
+            }
+        }
+        else if ((g->GadgetType & GTYP_GTYPEMASK) != GTYP_BOOLGADGET ||
+                 !(g->Activation & GACT_TOGGLESELECT))
+            g->Flags &= ~GFLG_SELECTED;
+
+        g->Activation &= ~GACT_ACTIVEGADGET;
+        iihd->ActiveGadget = NULL;
+        break;
+    }
 
     //jDc: intuition68k doesn't care (tested)
     //if (requester->Flags & REQACTIVE)
