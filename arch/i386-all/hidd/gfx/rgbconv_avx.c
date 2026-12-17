@@ -209,7 +209,9 @@ ARCHCONVERTFUNCH(AVX,BGR24,XRGB32)
 
     for (; y < height; y++) {
         ULONG x = 0;
-        for (; x + 8 <= width; x += 8) {
+        /* 16 bytes from x * 3 + 12 reach 4 bytes past the 8 pixels: the
+           vector step only while they still lie in the row */
+        for (; x + 10 <= width; x += 8) {
             __m128i hi = _mm_loadu_si128((__m128i *)&src[x * 3 + 12]);
             __m128i lo = _mm_loadu_si128((__m128i *)&src[x * 3]);
 #if !defined(_mm256_set_m128i)
