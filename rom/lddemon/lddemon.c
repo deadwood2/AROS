@@ -675,6 +675,34 @@ AROS_LH1(void, RemLibrary,
     AROS_LIBFUNC_EXIT
 }
 
+/*
+ * A library or device whose open is still in progress has an object node
+ * with a non-zero access count. The flush handler runs inside an
+ * allocation, possibly while that open holds the object list, so it only
+ * tries the list semaphore and treats a busy list as a busy object.
+ */
+static BOOL LDObjectIsBusy(CONST_STRPTR name, struct ExecBase *SysBase)
+{
+    struct IntLDDemonBase *ldBase = SysBase->ex_RamLibPrivate;
+    struct LDObjectNode *ldon;
+    BOOL busy = FALSE;
+
+    if (!name)
+        return FALSE;
+
+    if (!AttemptSemaphoreShared(&ldBase->dl_LDObjectsListSigSem))
+        return TRUE;    /* someone is working the list - assume busy */
+
+    ldon = (struct LDObjectNode *)FindName((struct List *)&ldBase->dl_LDObjectsList,
+                                           (STRPTR)name);
+    if (ldon && ldon->ldon_AccessCount != 0)
+        busy = TRUE;
+
+    ReleaseSemaphore(&ldBase->dl_LDObjectsListSigSem);
+
+    return busy;
+}
+
 AROS_UFH3(LONG, LDFlush,
     AROS_UFHA(struct MemHandlerData *, lmhd, A0),
     AROS_UFHA(APTR, data, A1),
@@ -703,7 +731,8 @@ AROS_UFH3(LONG, LDFlush,
     while(library->lib_Node.ln_Succ != NULL)
     {
         /* Flush libraries with a 0 open count */
-        if( ! library->lib_OpenCnt )
+        if( !library->lib_OpenCnt
+            && !LDObjectIsBusy(library->lib_Node.ln_Name, SysBase) )
         {
             /* the library list node will be wiped from memory */
             struct Library *nextLib = (struct Library *)library->lib_Node.ln_Succ;
@@ -736,7 +765,8 @@ AROS_UFH3(LONG, LDFlush,
     while(library->lib_Node.ln_Succ != NULL)
     {
         /* Flush libraries with a 0 open count */
-        if( ! library->lib_OpenCnt )
+        if( !library->lib_OpenCnt
+            && !LDObjectIsBusy(library->lib_Node.ln_Name, SysBase) )
         {
             struct Library *nextDev = (struct Library *)library->lib_Node.ln_Succ;
             RemDevice((struct Device *)library);

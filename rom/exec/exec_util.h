@@ -130,6 +130,31 @@ IPTR *InternalFindResident(const UBYTE *name, IPTR *list);
 
 void FastPutMsg(struct MsgPort *port, struct Message *message, struct ExecBase *SysBase);
 void InternalPutMsg(struct MsgPort *port, struct Message *message, struct ExecBase *SysBase);
+void InternalPutMsgType(struct MsgPort *port, struct Message *message, UBYTE type, struct ExecBase *SysBase);
+void Exec_RunningAdd(struct Task *task, struct ExecBase *SysBase);
+/* AxRT: task priority as the nice value of its thread (exec_hostpri.c) */
+void Exec_BindThread(struct Task *task);
+void Exec_TaskPriChanged(struct Task *task);
+void Exec_RunningRemove(struct Task *task, struct ExecBase *SysBase);
+/* AxRT: once a message is on its port the owner may run on, consume it, end
+   and free its ETask while the sender is still in Signal(). A sender pins
+   the task before the message becomes visible and unpins it after the
+   signal; RemTask() waits for the pins before the ETask goes. */
+void Exec_PinTask(struct Task *task);
+void Exec_UnpinTask(struct Task *task);
+void Exec_WaitTaskUnpinned(struct Task *task);
+/* Global Forbid() lock, exec_locks.c */
+/* Frame of the LVO stub that called the current library function, for the
+   Forbid() diagnostics. The stub does push %rbp; mov %rsp,%rbp; call, so with
+   frame pointers (always on for runtimelinux, see configure.in) the frame
+   above ours is the stub's; its second word is the return address into the
+   caller. */
+#define AXRT_LVO_FRAME() (*(void **)__builtin_frame_address(0))
+void __axrt_forbid_enter(APTR stubframe);
+void __axrt_forbid_leave(APTR stubframe);
+LONG __axrt_forbid_suspend(void);
+void __axrt_forbid_resume(LONG nest);
+LONG __axrt_forbid_level(void);
 
 LONG AllocTaskSignal(struct Task *ThisTask, LONG signalNum, struct ExecBase *SysBase);
 

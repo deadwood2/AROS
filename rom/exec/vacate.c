@@ -8,6 +8,7 @@
 #include <proto/exec.h>
 #include "semaphores.h"
 #include "exec_intern.h"
+#include "exec_sanitizer.h"
 
 extern VOID __sem_global_lock();
 extern VOID __sem_global_unlock();
@@ -53,6 +54,7 @@ extern VOID __sem_global_unlock();
     AROS_LIBFUNC_INIT
 
     struct SemaphoreRequest *sr = NULL;
+    BOOL shared, outermost;
 
     /* Arbitrate for the semaphore structure */
     Forbid();
@@ -84,7 +86,17 @@ extern VOID __sem_global_unlock();
 
     /* Fulfilled - release it. Drop our lock first: ReleaseSemaphore()
      * takes the same one. */
+    shared = (sigSem->ss_Owner == NULL);
+    outermost = (sigSem->ss_NestCount <= 1);
     __sem_global_unlock();
+
+    /* AxRT: Procure() grants the lock without telling the tools
+     * (exec_sanitizer.h), possibly in another task's ReleaseSemaphore(),
+     * while ReleaseSemaphore() tells them of an unlock: tell them of a lock
+     * in this task first, so that they see no unlock of a lock never taken
+     * (ThreadSanitizer: "unlock of an unlocked mutex") */
+    axrt_san_sem_pre_lock(sigSem, shared, FALSE);
+    axrt_san_sem_post_lock(sigSem, shared, FALSE, FALSE, outermost);
     ReleaseSemaphore(sigSem);
 
     /* All done. */

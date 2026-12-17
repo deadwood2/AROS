@@ -15,6 +15,7 @@
     Lang: english
 */
 
+#define _GNU_SOURCE     /* AxRT: pthread_getattr_np() for the Forbid() diagnostics */
 #include <aros/config.h>
 
 #include <asm/cpu.h>
@@ -23,11 +24,13 @@
 #include <proto/exec.h>
 #include <stdlib.h>
 #include "exec_intern.h"
+#include "exec_sanitizer.h"
 
 #undef Allocate
 #define Allocate(a, b) malloc(b)
 
 #define SPINLOCK_INITIALIZED    (0xF00F0001)
+#define SPINLOCK_INITIALIZING   (0xF00F0002)
 
 void __spinlock_init(spinlock_t *lock, APTR base)
 {
@@ -47,8 +50,23 @@ APTR __spinlock_lock(spinlock_t *lock, APTR failhook, ULONG mode, APTR base)
         /* Handle non-initialized spinlocks. This can happen when message port was not created via
            CreateMsgPort but the old-style client-side allocation and initialization on stack. The
            spinlock "space" can then contain random data which can cause __spinlock_lock to never
-           complete. */
-        __spinlock_init(lock, base);
+           complete. Two threads can get here for the same lock at once: one claims the
+           initialisation, the other waits for it instead of resetting a lock that is held. */
+        unsigned int seen = __atomic_load_n(&lock->initialized, __ATOMIC_ACQUIRE);
+
+        if (seen != SPINLOCK_INITIALIZING && seen != SPINLOCK_INITIALIZED &&
+            __atomic_compare_exchange_n(&lock->initialized, &seen, SPINLOCK_INITIALIZING,
+                                        FALSE, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+        {
+            lock->lock = SPINLOCK_UNLOCKED;
+            lock->s_Owner = NULL;
+            __atomic_store_n(&lock->initialized, SPINLOCK_INITIALIZED, __ATOMIC_RELEASE);
+        }
+        else
+        {
+            while (__atomic_load_n(&lock->initialized, __ATOMIC_ACQUIRE) != SPINLOCK_INITIALIZED)
+                asm volatile("pause");
+        }
     }
 
     if (mode == SPINLOCK_MODE_WRITE)
@@ -124,6 +142,7 @@ APTR __spinlock_lock(spinlock_t *lock, APTR failhook, ULONG mode, APTR base)
 
     D(bug("[Kernel] %s: lock = %08x\n", __func__, lock->lock));
 
+    axrt_san_acquire(lock);
     return lock;
 }
 
@@ -131,6 +150,7 @@ void __spinlock_unlock(spinlock_t *lock, APTR base)
 {
     D(bug("[Kernel] %s(0x%p)\n", __func__, lock));
 
+    axrt_san_release(lock);
     lock->s_Owner = NULL;
     /*
     use cmpxchg - expect SPINLOCKF_WRITE and replace it with 0 (unlocking the spinlock), if that succeeded, the lock
@@ -493,3 +513,318 @@ APTR ExecLock__PrepareBase(struct MemHeader *mh)
 }
 
 #endif
+
+/*
+ * AxRT: Forbid()/Permit() as one global, recursive lock.
+ *
+ * Every task is a thread here, so an empty Forbid() lets all other tasks run
+ * in parallel with the "forbidden" section. The lock restores the AmigaOS
+ * guarantee between sections that both call Forbid(). The nest count is per
+ * thread (-1: not forbidden), so it also works for threads without a Task.
+ * Wait() releases the lock while it really blocks and takes it back after
+ * dropping iet_SignalMutex (Signal() may be called with the lock held and
+ * takes that mutex), see wait.c. A task that ends in Forbid() releases it in
+ * RemTask(). Disable()/Enable() do not use it: exec lists are protected by
+ * spinlocks and the lock would make PutMsg() from the X11 task wait for any
+ * Forbid() holder.
+ *
+ * Waiters queue by ln_Pri of their task (threads without a Task count as 0),
+ * first come first within one priority, and Permit() hands the lock to the
+ * first of them. On AmigaOS the scheduler picks the highest priority ready
+ * task after Permit(); the queue keeps that order. The priority is read when
+ * the waiter queues.
+ *
+ * AXRT_FORBID_DIAG=<ms> in the environment reports holds and waits longer
+ * than <ms> milliseconds, Permit() without Forbid() and waits longer than
+ * 5 seconds, each with the address that called the outermost Forbid() (or
+ * Permit()) and the one above it, as module(+offset) for addr2line. A
+ * backtrace would stop at the library stub, which has no unwind information.
+ */
+#include <pthread.h>
+#include <stdio.h>
+#include <time.h>
+#include <execinfo.h>
+
+#define FORBID_DIAG_LEVELS 8
+
+struct forbid_waiter;
+
+static pthread_mutex_t forbid_qlock = PTHREAD_MUTEX_INITIALIZER;  /* guards the two below */
+static BOOL forbid_held;
+static struct forbid_waiter *forbid_waiters;   /* queue, see forbid_take() */
+static __thread LONG forbid_nest = -1;
+static __thread APTR forbid_caller[FORBID_DIAG_LEVELS];
+static __thread APTR forbid_caller_up;         /* the one above forbid_caller[0] */
+static __thread IPTR forbid_stack_top;
+static __thread UQUAD forbid_since;
+static volatile LONG forbid_diag_ms = -2;      /* -2: not read yet, -1: off */
+static volatile APTR forbid_holder_caller;
+static volatile APTR forbid_holder_caller_up;
+static volatile APTR forbid_holder_task;
+
+static UQUAD forbid_now_us(void)
+{
+    struct timespec ts;
+
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (UQUAD)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
+}
+
+static LONG forbid_diag(void)
+{
+    LONG ms = forbid_diag_ms;
+
+    if (ms == -2)
+    {
+        char *v = getenv("AXRT_FORBID_DIAG");
+
+        ms = (v && *v) ? atoi(v) : -1;
+        if (ms < -1)
+            ms = -1;
+        forbid_diag_ms = ms;
+    }
+    return ms;
+}
+
+static void forbid_print_caller(APTR caller, APTR up)
+{
+    void *where[2] = {caller, up};
+
+    if (where[0])
+    {
+        fputs("  called from ", stderr);
+        fflush(stderr);
+        backtrace_symbols_fd(&where[0], 1, 2);
+    }
+    if (where[1])
+    {
+        fputs("  above that  ", stderr);
+        fflush(stderr);
+        backtrace_symbols_fd(&where[1], 1, 2);
+    }
+}
+
+/*
+ * The caller of a library function and, for the diagnostics, the code above
+ * it. stubframe is the frame of the LVO stub (AXRT_LVO_FRAME()). The caller's
+ * own frame pointer counts only when it lies higher up the current thread's
+ * stack: code built without frame pointers may keep anything in %rbp.
+ */
+static APTR forbid_callers(APTR stubframe, APTR *up)
+{
+    void **fp = stubframe, **next;
+
+    *up = NULL;
+    if (!fp)
+        return NULL;
+    if (forbid_diag() >= 0)
+    {
+        if (!forbid_stack_top)
+        {
+            pthread_attr_t attr;
+            void *addr;
+            size_t size;
+
+            if (pthread_getattr_np(pthread_self(), &attr) == 0)
+            {
+                if (pthread_attr_getstack(&attr, &addr, &size) == 0)
+                    forbid_stack_top = (IPTR)addr + size;
+                pthread_attr_destroy(&attr);
+            }
+        }
+        next = fp[0];
+        if (next > fp && ((IPTR)next & 7) == 0 && (IPTR)(next + 2) <= forbid_stack_top &&
+            (IPTR)next - (IPTR)fp < (1 << 20))
+            *up = next[1];
+    }
+    return fp[1];
+}
+
+static const char *forbid_taskname(void)
+{
+    struct Task *t = GET_THIS_TASK;
+
+    return (t && t->tc_Node.ln_Name) ? t->tc_Node.ln_Name : "(no task)";
+}
+
+/* A waiter for the Forbid() lock, on its own stack */
+struct forbid_waiter
+{
+    struct forbid_waiter *next;
+    LONG pri;
+    BOOL granted;
+    pthread_cond_t cond;
+};
+
+static void forbid_report_stuck(void)
+{
+    fprintf(stderr, "[Forbid] %s waits > 5 s; holder task %p (%s)\n",
+            forbid_taskname(), forbid_holder_task,
+            forbid_holder_task && ((struct Task *)forbid_holder_task)->tc_Node.ln_Name ?
+            ((struct Task *)forbid_holder_task)->tc_Node.ln_Name : "?");
+    forbid_print_caller(forbid_holder_caller, forbid_holder_caller_up);
+}
+
+static void forbid_take(APTR caller)
+{
+    LONG ms = forbid_diag();
+
+    pthread_mutex_lock(&forbid_qlock);
+    if (!forbid_held)
+    {
+        forbid_held = TRUE;
+        pthread_mutex_unlock(&forbid_qlock);
+    }
+    else
+    {
+        struct Task *me_task = GET_THIS_TASK;
+        struct forbid_waiter me, **pos;
+        UQUAD start = 0, waited;
+        BOOL reported = FALSE;
+
+        /* Highest ln_Pri first, first come first within one priority */
+        me.pri = me_task ? me_task->tc_Node.ln_Pri : 0;
+        me.granted = FALSE;
+        pthread_cond_init(&me.cond, NULL);
+        for (pos = &forbid_waiters; *pos && (*pos)->pri >= me.pri; pos = &(*pos)->next)
+            ;
+        me.next = *pos;
+        *pos = &me;
+
+        if (ms >= 0)
+            start = forbid_now_us();
+        while (!me.granted)
+        {
+            if (ms < 0)
+                pthread_cond_wait(&me.cond, &forbid_qlock);
+            else
+            {
+                struct timespec until;
+
+                clock_gettime(CLOCK_REALTIME, &until);
+                until.tv_sec += 1;
+                pthread_cond_timedwait(&me.cond, &forbid_qlock, &until);
+                if (!me.granted && !reported && forbid_now_us() - start >= 5000000)
+                {
+                    /* Still queued, so the node stays valid without the lock */
+                    pthread_mutex_unlock(&forbid_qlock);
+                    forbid_report_stuck();
+                    pthread_mutex_lock(&forbid_qlock);
+                    reported = TRUE;
+                }
+            }
+        }
+        pthread_mutex_unlock(&forbid_qlock);
+        pthread_cond_destroy(&me.cond);
+
+        if (ms >= 0)
+        {
+            waited = forbid_now_us() - start;
+            if (waited >= (UQUAD)ms * 1000)
+            {
+                fprintf(stderr, "[Forbid] %s waited %llu us\n",
+                        forbid_taskname(), (unsigned long long)waited);
+                forbid_print_caller(caller, forbid_caller_up);
+            }
+        }
+    }
+
+    forbid_holder_caller = caller;
+    forbid_holder_caller_up = forbid_caller_up;
+    forbid_holder_task = GET_THIS_TASK;
+    if (ms >= 0)
+        forbid_since = forbid_now_us();
+}
+
+static void forbid_give(void)
+{
+    LONG ms = forbid_diag_ms;
+    struct forbid_waiter *next;
+
+    if (ms >= 0)
+    {
+        UQUAD held = forbid_now_us() - forbid_since;
+
+        if (held >= (UQUAD)ms * 1000)
+        {
+            fprintf(stderr, "[Forbid] %s held %llu us\n",
+                    forbid_taskname(), (unsigned long long)held);
+            forbid_print_caller(forbid_caller[0], forbid_caller_up);
+        }
+    }
+    forbid_holder_caller = NULL;
+    forbid_holder_caller_up = NULL;
+    forbid_holder_task = NULL;
+
+    /* Hand the lock straight to the first waiter. The signal goes out with
+       forbid_qlock held: the waiter owns the node and frees it as soon as it
+       sees granted. */
+    pthread_mutex_lock(&forbid_qlock);
+    if ((next = forbid_waiters))
+    {
+        forbid_waiters = next->next;
+        next->granted = TRUE;
+        pthread_cond_signal(&next->cond);
+    }
+    else
+        forbid_held = FALSE;
+    pthread_mutex_unlock(&forbid_qlock);
+}
+
+void __axrt_forbid_enter(APTR stubframe)
+{
+    APTR up, caller = forbid_callers(stubframe, &up);
+
+    if (forbid_nest < 0)
+    {
+        forbid_caller_up = up;
+        forbid_take(caller);
+    }
+    forbid_nest++;
+    if (forbid_nest < FORBID_DIAG_LEVELS)
+        forbid_caller[forbid_nest] = caller;
+}
+
+void __axrt_forbid_leave(APTR stubframe)
+{
+    if (forbid_nest < 0)
+    {
+        if (forbid_diag() >= 0)
+        {
+            APTR up, caller = forbid_callers(stubframe, &up);
+
+            fprintf(stderr, "[Forbid] %s: Permit() without Forbid()\n", forbid_taskname());
+            forbid_print_caller(caller, up);
+        }
+        return;
+    }
+    if (--forbid_nest < 0)
+        forbid_give();
+}
+
+/* Wait(): drop every level before blocking; returns what to restore */
+LONG __axrt_forbid_suspend(void)
+{
+    LONG nest = forbid_nest;
+
+    if (nest >= 0)
+    {
+        forbid_nest = -1;
+        forbid_give();
+    }
+    return nest;
+}
+
+void __axrt_forbid_resume(LONG nest)
+{
+    if (nest >= 0)
+    {
+        forbid_take(forbid_caller[0]);
+        forbid_nest = nest;
+    }
+}
+
+LONG __axrt_forbid_level(void)
+{
+    return forbid_nest;
+}

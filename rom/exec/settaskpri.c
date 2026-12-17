@@ -16,6 +16,7 @@
 #include "etask.h"
 #include "exec_locks.h"
 #endif
+#include "exec_util.h"
 
 /*****************************************************************************
 
@@ -135,6 +136,9 @@
     }
 #endif
     Enable();
+
+    /* AxRT: pass the priority on to the thread (exec_hostpri.c) */
+    Exec_TaskPriChanged(task);
 
     return old;
 

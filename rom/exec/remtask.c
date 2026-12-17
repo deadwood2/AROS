@@ -82,6 +82,8 @@
         if (suicide == task)
         {
             DREMTASK("Removing itself");
+            /* tc_Node becomes the service message below */
+            Exec_RunningRemove(task, SysBase);
             task->tc_State = TS_REMOVED;
 #if defined(EXEC_REMTASK_NEEDSSWITCH)
             // make the scheduler detach us...
@@ -96,7 +98,10 @@
             */
 #if !defined(EXEC_REMTASK_NEEDSSWITCH)
             task->tc_State = TS_REMOVED;
-            Remove(&task->tc_Node);
+            if (GetIntETask(task) && GetIntETask(task)->iet_Running)
+                Exec_RunningRemove(task, SysBase);
+            else
+                Remove(&task->tc_Node);
 #else
             krnSysCallReschedTask(task, TS_REMOVED);
 #endif
@@ -111,6 +116,10 @@
             task->tc_UserData = (APTR)IntETask(et)->iet_CpuNumber;
 #endif
         }
+
+        /* AxRT: a sender that put a message on one of our ports may still be
+           in Signal() on this task; the ETask and its mutex must outlive it */
+        Exec_WaitTaskUnpinned(task);
 
         /* Uninitialize ETask structure */
         DREMTASK("Cleaning up ETask et=%p", et);
@@ -150,6 +159,8 @@
             /* It is  no longer a valid task.. */
             task->tc_State = TS_INVALID;
             Enable();
+            /* A task may end in Forbid(); give the lock back */
+            __axrt_forbid_suspend();
             pthread_exit(NULL);
         }
         else

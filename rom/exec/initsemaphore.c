@@ -8,6 +8,8 @@
 #include <exec/semaphores.h>
 #include <proto/exec.h>
 
+#include "exec_sanitizer.h"
+
 /*****************************************************************************
 
     NAME */
@@ -62,6 +64,9 @@
 
     /* Semaphore has no queue */
     sigSem->ss_QueueCount = -1;
+
+    /* AxRT: describe it to ThreadSanitizer and Valgrind */
+    axrt_san_sem_create(sigSem);
 
     AROS_LIBFUNC_EXIT
 } /* InitSemaphore */

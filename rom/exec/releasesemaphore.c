@@ -15,6 +15,8 @@
 
 extern VOID __sem_global_lock();
 extern VOID __sem_global_unlock();
+
+#include "exec_sanitizer.h"
 /*****************************************************************************/
 #undef  Exec
 #ifdef UseExecstubs
@@ -62,6 +64,7 @@ extern VOID __sem_global_unlock();
 
     struct TraceLocation tp = CURRENT_LOCATION("ReleaseSemaphore");
     struct Task *ThisTask = GET_THIS_TASK;
+    BOOL corrupt = FALSE;
 
     /* We can be called from within exec's pre-init code. It's okay. */
     if (!ThisTask)
@@ -75,6 +78,10 @@ extern VOID __sem_global_unlock();
 
     /* Protect the semaphore structure from multiple access. */
     __sem_global_lock();
+
+    /* AxRT: for the tools (exec_sanitizer.h); exclusive holders are the
+       owner, shared ones leave ss_Owner NULL */
+    axrt_san_sem_unlock(sigSem, sigSem->ss_Owner == NULL, sigSem->ss_NestCount <= 1);
 
     /* Release one on the nest count */
     sigSem->ss_NestCount--;
@@ -95,7 +102,7 @@ extern VOID __sem_global_unlock();
                 If it is not, there is a chance that the semaphore
                 is corrupt. It will be afterwards anyway :-)
             */
-            Alert( AN_SemCorrupt );
+            corrupt = TRUE;
         }
 #endif
 
@@ -137,6 +144,8 @@ extern VOID __sem_global_unlock();
                     if( ((IPTR)sr->sr_Waiter & SM_SHARED) == SM_SHARED )
                     {
                         Remove((struct Node *)sr);
+                        /* Granted - the waiter tests this (semaphores.c) */
+                        sr->sr_Link.mln_Succ = NULL;
 
                         /* Clear the bit, and update the owner count */
                         sr->sr_Waiter = (APTR)((IPTR)sr->sr_Waiter & ~1);
@@ -165,6 +174,8 @@ extern VOID __sem_global_unlock();
 
                 /* Only awaken the first of the nodes */
                 Remove((struct Node *)sr);
+                /* Granted - the waiter tests this (semaphores.c) */
+                sr->sr_Link.mln_Succ = NULL;
                 sigSem->ss_NestCount++;
 
                 if(sr->sr_Waiter != NULL)
@@ -197,11 +208,15 @@ extern VOID __sem_global_unlock();
             This can't happen. It means that somebody has released
             more times than they have obtained.
         */
-        Alert( AN_SemCorrupt );
+        corrupt = TRUE;
     }
 
     /* All done. */
     __sem_global_unlock();
+
+    /* Not under the lock: the alert path may itself obtain a semaphore */
+    if (corrupt)
+        Alert( AN_SemCorrupt );
 
     AROS_LIBFUNC_EXIT
 } /* ReleaseSemaphore */

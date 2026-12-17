@@ -12,6 +12,7 @@
 
 #include "exec_util.h"
 #include "semaphores.h"
+#include "exec_sanitizer.h"
 
 #include <pthread.h>
 pthread_mutex_t semmutex = PTHREAD_MUTEX_INITIALIZER;
@@ -86,6 +87,9 @@ void InternalObtainSemaphore(struct SignalSemaphore *sigSem, struct Task *owner,
      */
     __sem_global_lock();
 
+    /* AxRT: how the tools see this lock (exec_sanitizer.h) */
+    BOOL shared = (owner == NULL && sigSem->ss_Owner != ThisTask);
+
     /*
      * ss_QueueCount == -1 indicates that the semaphore is
      * free, so we increment this straight away. If it then
@@ -141,15 +145,38 @@ void InternalObtainSemaphore(struct SignalSemaphore *sigSem, struct Task *owner,
 
         /*
          * Finally, we simply wait, ReleaseSemaphore() will fill in
-         * who owns the semaphore.
+         * who owns the semaphore. It unlinks our request and clears its
+         * mln_Succ under the lock before it signals. A SIGF_SINGLE can
+         * also arrive from something else (a reply to a PA_SIGNAL port
+         * using SIGB_SINGLE that WaitIO()/WaitPort() never consumed), so
+         * one Wait() is not enough: a waiter that returned without the
+         * grant would run unprotected with its stack request still queued.
          */
         __sem_global_unlock();
-        Wait(SIGF_SINGLE);
-        __sem_global_lock();
+        axrt_san_sem_pre_lock(sigSem, shared, FALSE);
+        for (;;)
+        {
+            BOOL granted;
+
+            Wait(SIGF_SINGLE);
+            __sem_global_lock();
+            granted = (sr.sr_Link.mln_Succ == NULL);
+            __sem_global_unlock();
+            if (granted)
+                break;
+        }
+        axrt_san_sem_post_lock(sigSem, shared, FALSE, FALSE, TRUE);
+        return;
     }
 
     /* All Done! */
-    __sem_global_unlock();
+    {
+        BOOL outermost = !(sigSem->ss_Owner == ThisTask && sigSem->ss_NestCount > 1);
+
+        __sem_global_unlock();
+        axrt_san_sem_pre_lock(sigSem, shared, FALSE);
+        axrt_san_sem_post_lock(sigSem, shared, FALSE, FALSE, outermost);
+    }
 }
 
 ULONG InternalAttemptSemaphore(struct SignalSemaphore *sigSem, struct Task *owner, struct TraceLocation *caller, struct ExecBase *SysBase)
@@ -160,11 +187,16 @@ ULONG InternalAttemptSemaphore(struct SignalSemaphore *sigSem, struct Task *owne
     if (!CheckSemaphore(sigSem, caller, SysBase))
         return FALSE;  /* A crude attempt to recover... */
 
+    BOOL shared, outermost;
+
     /*
      * Arbitrate for the semaphore structure.
      * TODO: SMP-aware versions of this code likely need to use spinlocks here
      */
     __sem_global_lock();
+
+    /* AxRT: how the tools see this lock (exec_sanitizer.h) */
+    shared = (owner == NULL && sigSem->ss_Owner != ThisTask);
 
     /* Increment the queue count */
     sigSem->ss_QueueCount++;
@@ -188,7 +220,10 @@ ULONG InternalAttemptSemaphore(struct SignalSemaphore *sigSem, struct Task *owne
     }
 
     /* All done. */
+    outermost = !(sigSem->ss_Owner == ThisTask && sigSem->ss_NestCount > 1);
     __sem_global_unlock();
+    axrt_san_sem_pre_lock(sigSem, shared, TRUE);
+    axrt_san_sem_post_lock(sigSem, shared, TRUE, !retval, outermost);
 
     return retval;
 }

@@ -12,6 +12,7 @@
 #include <aros/atomic.h>
 
 #include "exec_intern.h"
+#include "exec_util.h"
 
 #undef Exec
 #ifdef UseExecstubs
@@ -79,6 +80,7 @@
 
     D(bug("[Exec] Forbid()\n"));
 
+    __axrt_forbid_enter(AXRT_LVO_FRAME());
     TDNESTCOUNT_INC;
 
     D(bug("[Exec] Forbid: TDNESTCOUNT = %d\n", TDNESTCOUNT_GET);)

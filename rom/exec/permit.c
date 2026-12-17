@@ -14,6 +14,7 @@
 #include <proto/exec.h>
 
 #include "exec_intern.h"
+#include "exec_util.h"
 
 #undef Exec
 #ifdef UseExecstubs
@@ -77,6 +78,7 @@
      * should allow it.
      */
     TDNESTCOUNT_DEC;
+    __axrt_forbid_leave(AXRT_LVO_FRAME());
 
     D(bug("[Exec] Permit: TDNESTCOUNT = %d\n", TDNESTCOUNT_GET));
 

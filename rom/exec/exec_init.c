@@ -219,6 +219,7 @@ AROS_UFH3S(struct ExecBase *, GM_UNIQUENAME(init),
         goto execfatal;
     }
     t->tc_UnionETask.tc_ETask->et_RegFrame = ctx;
+    Exec_BindThread(t);
 
     DINIT("Bootstrap task ETask @ 0x%p\n", t->tc_UnionETask.tc_ETask);
 
@@ -276,6 +277,10 @@ AROS_UFH3S(struct ExecBase *, GM_UNIQUENAME(init),
     TDNESTCOUNT_SET(t->tc_TDNestCnt);
 
     DINIT("Permitting multitasking...\n");
+
+    /* AxRT: the bootstrap task starts in Forbid() (tc_TDNestCnt 0), so it
+       takes the Forbid() lock for the Permit() below */
+    __axrt_forbid_enter(NULL);
 
     /* We now start up the interrupts */
     Permit();

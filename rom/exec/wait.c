@@ -14,6 +14,7 @@
 #include "exec_intern.h"
 #if defined(__AROSEXEC_SMP__)
 #include "etask.h"
+#include "exec_util.h"
 #endif
 
 #include <aros/atomic.h>
@@ -69,6 +70,11 @@
 
     D(bug("[Exec] Wait(%08lX)\n", signalSet);)
     struct IntETask *etask = GetIntETask(thisTask);
+    /* Only tasks started by NewAddTask() are kept on TaskRunning */
+    BOOL tracked = etask->iet_Running;
+    /* Wait() breaks Forbid(): the lock is dropped only if we really block */
+    BOOL suspended = FALSE;
+    LONG forbidnest = -1;
     pthread_mutex_lock(&etask->iet_SignalMutex);
 
     /* If at least one of the signals is already set do not wait. */
@@ -88,6 +94,8 @@
         D(bug("[Exec] Wait: Task TDNestCount = %d\n", thisTask->tc_TDNestCnt);)
         TDNESTCOUNT_SET(-1);
 
+        if (tracked)
+            Exec_RunningRemove(thisTask, SysBase);
         thisTask->tc_State = TS_WAIT;
 
         EXEC_LOCK_LIST_WRITE(&SysBase->TaskWait);
@@ -101,6 +109,11 @@
             removing the node here would unlink it from TaskWait under the
             TaskReady lock.
         */
+        if (!suspended)
+        {
+            forbidnest = __axrt_forbid_suspend();
+            suspended = TRUE;
+        }
         do
             pthread_cond_wait(&etask->iet_SignalCond, &etask->iet_SignalMutex);
         while (thisTask->tc_State == TS_WAIT);
@@ -110,6 +123,8 @@
         Remove(&thisTask->tc_Node);
         EXEC_UNLOCK_LIST(&SysBase->TaskReady);
         thisTask->tc_State = TS_RUN;
+        if (tracked)
+            Exec_RunningAdd(thisTask, SysBase);
 
         /*
             OK. Somebody awakened us. This means that either the
@@ -131,6 +146,10 @@
     thisTask->tc_SigRecvd &= ~signalSet;
 #endif
     pthread_mutex_unlock(&etask->iet_SignalMutex);
+
+    /* Forbid() again, outside iet_SignalMutex (lock order: Forbid lock first) */
+    if (suspended)
+        __axrt_forbid_resume(forbidnest);
 
     /* All done. */
     return rcvd;

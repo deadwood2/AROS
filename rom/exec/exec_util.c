@@ -19,6 +19,11 @@
 #include "exec_intern.h"
 #include "exec_util.h"
 #include "taskstorage.h"
+#include "exec_locks.h"
+#include "exec_sanitizer.h"
+
+#include <sched.h>
+#include <time.h>
 
 static inline struct Task * __inline_Exec_FindTaskByPID(ULONG __arg1, APTR __SysBase)
 {
@@ -413,4 +418,83 @@ BOOL Exec_CheckTask(struct Task *task, struct ExecBase *SysBase)
     Permit();
 
     return FALSE;
+}
+
+/*
+ * A running task is a thread that is neither on TaskReady nor on TaskWait.
+ * Keeping it on TaskRunning lets FindTask() find it by name. Only tasks
+ * started by NewAddTask() are tracked (iet_Running); the bootstrap task is not.
+ */
+void Exec_RunningAdd(struct Task *task, struct ExecBase *SysBase)
+{
+    struct IntETask *et = GetIntETask(task);
+
+    if (!et || et->iet_Running)
+        return;
+
+    EXEC_LOCK_LIST_WRITE(&PrivExecBase(SysBase)->TaskRunning);
+    AddTail(&PrivExecBase(SysBase)->TaskRunning, &task->tc_Node);
+    et->iet_Running = TRUE;
+    EXEC_UNLOCK_LIST(&PrivExecBase(SysBase)->TaskRunning);
+}
+
+void Exec_RunningRemove(struct Task *task, struct ExecBase *SysBase)
+{
+    struct IntETask *et = GetIntETask(task);
+
+    if (!et || !et->iet_Running)
+        return;
+
+    EXEC_LOCK_LIST_WRITE(&PrivExecBase(SysBase)->TaskRunning);
+    Remove(&task->tc_Node);
+    et->iet_Running = FALSE;
+    EXEC_UNLOCK_LIST(&PrivExecBase(SysBase)->TaskRunning);
+}
+
+void Exec_PinTask(struct Task *task)
+{
+    struct IntETask *et = GetIntETask(task);
+
+    if (et)
+        __atomic_add_fetch(&et->iet_SignalPins, 1, __ATOMIC_ACQ_REL);
+}
+
+void Exec_UnpinTask(struct Task *task)
+{
+    struct IntETask *et = GetIntETask(task);
+
+    if (et)
+    {
+        /* Everything the sender did to the task comes before its end */
+        axrt_san_release(&et->iet_SignalPins);
+        __atomic_sub_fetch(&et->iet_SignalPins, 1, __ATOMIC_RELEASE);
+    }
+}
+
+/* Pins last only for one Signal(): yield a few times, then sleep. The
+   caller holds the Forbid() lock, and a host that runs one thread at a time
+   (Valgrind) may keep giving the CPU back to a thread that only yields, so
+   the sender would not get to Exec_UnpinTask() */
+void Exec_WaitTaskUnpinned(struct Task *task)
+{
+    struct IntETask *et = GetIntETask(task);
+    int yields = 0;
+
+    if (!et)
+        return;
+    while (__atomic_load_n(&et->iet_SignalPins, __ATOMIC_ACQUIRE))
+    {
+        if (yields < 64)
+        {
+            yields++;
+            sched_yield();
+        }
+        else
+        {
+            struct timespec pause = { 0, 50000 };
+
+            nanosleep(&pause, NULL);
+        }
+    }
+    axrt_san_acquire(&et->iet_SignalPins);
 }
