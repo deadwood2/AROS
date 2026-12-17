@@ -58,6 +58,8 @@ struct KeyReleaseInfo
 #endif
     /* X keycodes passed to the keyboard hidd as pressed and not released */
     char keys_down[32];
+    /* Mouse buttons 1-3 passed to the mouse hidd as pressed (bit n) */
+    unsigned int buttons_down;
 };
 
 /****************************************************************************************/
@@ -125,6 +127,39 @@ static VOID x11task_release_lost_keys(struct x11_staticdata *xsd, struct KeyRele
         release.xkey.time = xsd->x_time;
         release.xkey.keycode = kc;
         x11task_kbd_event(xsd, kri, &release);
+    }
+}
+
+/* A mouse button pressed in our window whose release went to another client
+   stays down for AROS: Intuition hands the drag of a window to the window
+   manager (_NET_WM_MOVERESIZE), which takes the pointer and gets the
+   release. A motion or crossing event tells the state of the buttons on the
+   X server: a button that is up there gets its release here. */
+static VOID x11task_release_lost_buttons(struct x11_staticdata *xsd, struct KeyReleaseInfo *kri, XEvent *event,
+                                         unsigned int state, int x, int y)
+{
+    static const unsigned int masks[4] = {0, Button1Mask, Button2Mask, Button3Mask};
+    XEvent release;
+    int b;
+
+    for (b = 1; b <= 3 && kri->buttons_down; b++)
+    {
+        if (!(kri->buttons_down & (1 << b)) || (state & masks[b]))
+            continue;
+        kri->buttons_down &= ~(1 << b);
+        memset(&release, 0, sizeof(release));
+        release.xbutton.type = ButtonRelease;
+        release.xbutton.display = xsd->display;
+        release.xbutton.window = event->xany.window;
+        release.xbutton.time = xsd->x_time;
+        release.xbutton.x = x;
+        release.xbutton.y = y;
+        release.xbutton.state = state | masks[b];
+        release.xbutton.button = b;
+        ObtainSemaphoreShared(&xsd->sema);
+        if (xsd->mousehidd)
+            Hidd_Mouse_X11_HandleEvent(xsd->mousehidd, &release);
+        ReleaseSemaphore(&xsd->sema);
     }
 }
 
@@ -288,6 +323,8 @@ static VOID x11task_process_xevent(struct x11_staticdata *xsd, struct MinList *x
         case ButtonPress:
             xsd->x_time = event->xbutton.time;
             D(bug("ButtonPress event\n"));
+            if (event->xbutton.button >= 1 && event->xbutton.button <= 3)
+                kri->buttons_down |= 1 << event->xbutton.button;
 
             ObtainSemaphoreShared(&xsd->sema);
             if (xsd->mousehidd)
@@ -298,6 +335,8 @@ static VOID x11task_process_xevent(struct x11_staticdata *xsd, struct MinList *x
         case ButtonRelease:
             xsd->x_time = event->xbutton.time;
             D(bug("ButtonRelease event\n"));
+            if (event->xbutton.button >= 1 && event->xbutton.button <= 3)
+                kri->buttons_down &= ~(1 << event->xbutton.button);
 
             ObtainSemaphoreShared(&xsd->sema);
             if (xsd->mousehidd)
@@ -308,6 +347,7 @@ static VOID x11task_process_xevent(struct x11_staticdata *xsd, struct MinList *x
         case MotionNotify:
             xsd->x_time = event->xmotion.time;
             D(bug("Motionnotify event\n"));
+            x11task_release_lost_buttons(xsd, kri, event, event->xmotion.state, event->xmotion.x, event->xmotion.y);
 
             ObtainSemaphoreShared(&xsd->sema);
             if (xsd->mousehidd)
@@ -385,6 +425,7 @@ static VOID x11task_process_xevent(struct x11_staticdata *xsd, struct MinList *x
             break;
 
         case EnterNotify:
+            x11task_release_lost_buttons(xsd, kri, event, event->xcrossing.state, event->xcrossing.x, event->xcrossing.y);
             break;
 
         case LeaveNotify:
@@ -499,6 +540,7 @@ VOID x11task_entry(struct x11task_params *xtpparam)
     struct KeyReleaseInfo kri;
     kri.f12_down = FALSE;
     memset(kri.keys_down, 0, sizeof(kri.keys_down));
+    kri.buttons_down = 0;
     BOOL readxevents = TRUE;
 
     /* copy needed parameter's because they are allocated on the parent's stack */

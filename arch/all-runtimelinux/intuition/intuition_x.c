@@ -61,6 +61,9 @@ enum
 
     ATOM__AXRT_WINDOW,
 
+    ATOM__NET_SUPPORTED,
+    ATOM__NET_WM_MOVERESIZE,
+
     ATOM_LAST
 };
 
@@ -496,6 +499,9 @@ VOID StartupIntuitionX(struct IntuitionBase *IntuitionBase)
 
     atoms[ATOM__AXRT_WINDOW]                = XInternAtom(xd, "_AXRT_WINDOW",                   False);
 
+    atoms[ATOM__NET_SUPPORTED]              = XInternAtom(xd, "_NET_SUPPORTED",                 True);
+    atoms[ATOM__NET_WM_MOVERESIZE]          = XInternAtom(xd, "_NET_WM_MOVERESIZE",             True);
+
     if ((atoms[ATOM__NET_CLOSE_WINDOW] == None) && (atoms[ATOM__NET_MOVERESIZE_WINDOW] == None))
     {
         WSL_workaround = TRUE;
@@ -586,6 +592,70 @@ VOID SendToWM_Close(struct Window *win, struct IntuitionBase *IntuitionBase)
         XSendEvent(xd, w, False, NoEventMask, &event);
         XFlush(xd);
     }
+}
+
+/* Does the window manager list this atom in _NET_SUPPORTED of the root? */
+static BOOL wm_supports(Atom atom)
+{
+    Display *xd = sendeventxd;
+    Atom type = None, *list = NULL;
+    int format = 0;
+    unsigned long count = 0, extra = 0, i;
+    BOOL found = FALSE;
+
+    if (atom == None || atoms[ATOM__NET_SUPPORTED] == None)
+        return FALSE;
+    if (XGetWindowProperty(xd, RootWindow(xd, DefaultScreen(xd)), atoms[ATOM__NET_SUPPORTED], 0, 4096, False, XA_ATOM,
+                           &type, &format, &count, &extra, (unsigned char **)&list) == Success && list)
+    {
+        if (type == XA_ATOM && format == 32)
+            for (i = 0; i < count && !found; i++)
+                found = (list[i] == atom);
+        XFree(list);
+    }
+    return found;
+}
+
+/*
+ * Hands an interactive move or resize of a window in the frame of Intuition
+ * to the window manager (_NET_WM_MOVERESIZE): the window then moves and
+ * resizes with its contents, as the windows of the desktop do, and no
+ * outline is drawn on the root window (which a compositor would leave on
+ * the screen). Only when a window manager runs and supports it and the left
+ * button is still down (a quick click stays a click). The automatic grab of
+ * the button press is given up first, on the display that got the press
+ * (the one of the x11 HIDD). direction: 8 move, 4 bottom right corner.
+ * TRUE when the window manager was asked.
+ */
+BOOL SendToWM_MoveResizeDrag(struct Window *win, LONG direction, struct IntuitionBase *IntuitionBase)
+{
+    Display *xd = ((struct intuixchng *)GetPrivIBase(IntuitionBase)->intuixchng)->xdisplay;
+    Window w = IW(win)->XWindow, root, child;
+    int rx, ry, wx, wy;
+    unsigned int mask = 0;
+    XEvent event;
+
+    if (!w || !askwm() || !wm_supports(atoms[ATOM__NET_WM_MOVERESIZE]))
+        return FALSE;
+    if (!XQueryPointer(xd, w, &root, &child, &rx, &ry, &wx, &wy, &mask) || !(mask & Button1Mask))
+        return FALSE;
+
+    XUngrabPointer(xd, CurrentTime);
+    XSync(xd, False);
+
+    memset(&event, 0, sizeof(event));
+    event.xclient.type = ClientMessage;
+    event.xclient.window = w;
+    event.xclient.message_type = atoms[ATOM__NET_WM_MOVERESIZE];
+    event.xclient.format = 32;
+    event.xclient.data.l[0] = rx;
+    event.xclient.data.l[1] = ry;
+    event.xclient.data.l[2] = direction;
+    event.xclient.data.l[3] = Button1;
+    event.xclient.data.l[4] = 1; /* a normal application */
+
+    sendxevent(&event, IntuitionBase);
+    return TRUE;
 }
 
 VOID SendToWM_Activate(struct Window *win, struct IntuitionBase *IntuitionBase)
@@ -1067,8 +1137,10 @@ VOID OpenXWindow(struct Window *win, struct Gadget *gadgets, struct BitMap **win
         XChangeProperty(xd, xw, atoms[ATOM__NET_WM_ICON], XA_CARDINAL, 32, PropModeReplace,
                         (unsigned char *)application_icon, application_icon_length);
 
+    /* EnterWindowMask: the crossing after a drag the window manager took over
+       tells the x11 HIDD that the button is up (SendToWM_MoveResizeDrag()) */
     XSelectInput(xd, xw, ButtonPressMask | ButtonReleaseMask | ExposureMask | PointerMotionMask | StructureNotifyMask
-            | KeyPressMask | KeyReleaseMask | FocusChangeMask);
+            | KeyPressMask | KeyReleaseMask | FocusChangeMask | EnterWindowMask);
 
     wm_delete_window = atoms[ATOM_WM_DELETE_WINDOW];
     XSetWMProtocols(xd, xw, &wm_delete_window, 1);

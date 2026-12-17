@@ -362,6 +362,21 @@ IPTR DragBarClass__GM_GOACTIVE(Class *cl, struct Gadget *g, struct gpInput *msg)
 
         data = INST_DATA(cl, g);
 
+        /* AxRT: with a window manager the window moves with its contents, as
+           the windows of the desktop do (intuition_x.c); the gadget only
+           waits for the end of the drag */
+        data->wm_drag = FALSE;
+        if (SendToWM_MoveResizeDrag(w, WM_MOVERESIZE_MOVE, IntuitionBase))
+        {
+            data->wm_drag = TRUE;
+            data->rp = NULL;
+            data->isrendered = FALSE;
+            data->drag_canceled = TRUE;
+            data->drag_refreshed = TRUE;
+            data->movetask = 0;
+            return GMR_MEACTIVE;
+        }
+
     #ifdef USEWINDOWLOCK
         /* do NOT ObtainSemaphore here since this would lead to deadlocks!!! */
         /* when the semaphore can not be obtained we simply ignore gadget activation */
@@ -577,6 +592,12 @@ IPTR DragBarClass__GM_HANDLEINPUT(Class *cl, struct Gadget *g, struct gpInput *m
         struct InputEvent   *ie = msg->gpi_IEvent;
         struct dragbar_data *data = INST_DATA(cl, g);
         struct Window       *w = msg->gpi_GInfo->gi_Window;
+
+        /* The window manager moves the window: the release of the button
+           ends the gadget (the x11 HIDD sends one it did not get) */
+        if (data->wm_drag)
+            return (ie->ie_Class == IECLASS_RAWMOUSE && (ie->ie_Code == SELECTUP || ie->ie_Code == MENUDOWN))
+                ? GMR_NOREUSE : GMR_MEACTIVE;
 
         switch (ie->ie_Class)
         {
@@ -908,7 +929,7 @@ IPTR DragBarClass__GM_GOINACTIVE(Class *cl, struct Gadget *g, struct gpGoInactiv
 
     }
 
-    if (data->drag_canceled && (GetPrivIBase(IntuitionBase)->IControlPrefs.ic_Flags & ICF_OPAQUEMOVE))
+    if (data->drag_canceled && !data->wm_drag && (GetPrivIBase(IntuitionBase)->IControlPrefs.ic_Flags & ICF_OPAQUEMOVE))
     {
         MoveWindow(w
                    , data->startleft - w->LeftEdge /* dx */
@@ -1102,6 +1123,18 @@ IPTR SizeButtonClass__GM_GOACTIVE(Class *cl, struct Gadget *g, struct gpInput *m
 
         data = INST_DATA(cl, g);
 
+        /* AxRT: with a window manager the window resizes with its contents
+           (intuition_x.c); the gadget only waits for the end */
+        data->wm_drag = FALSE;
+        if (SendToWM_MoveResizeDrag(w, WM_MOVERESIZE_SIZE_BOTTOMRIGHT, IntuitionBase))
+        {
+            data->wm_drag = TRUE;
+            data->rp = NULL;
+            data->isrendered = FALSE;
+            data->drag_canceled = TRUE;
+            return GMR_MEACTIVE;
+        }
+
     #ifdef USEWINDOWLOCK
         /* do NOT ObtainSemaphore here since this would lead to deadlocks!!! */
         /* when the semaphore can not be obtained we simply ignore gadget activation */
@@ -1276,6 +1309,12 @@ IPTR SizeButtonClass__GM_HANDLEINPUT(Class *cl, struct Gadget *g, struct gpInput
         struct InputEvent       *ie = msg->gpi_IEvent;
         struct sizebutton_data  *data = INST_DATA(cl, g);
         struct Window           *w = msg->gpi_GInfo->gi_Window;
+
+        /* The window manager resizes the window: the release of the button
+           ends the gadget */
+        if (data->wm_drag)
+            return (ie->ie_Class == IECLASS_RAWMOUSE && (ie->ie_Code == SELECTUP || ie->ie_Code == MENUDOWN))
+                ? GMR_NOREUSE : GMR_MEACTIVE;
 
         switch (ie->ie_Class)
         {
@@ -1636,7 +1675,7 @@ IPTR SizeButtonClass__GM_GOINACTIVE(Class *cl, struct Gadget *g, struct gpGoInac
 
     /* Resize is always OPAQUESIZE, but the update of sizes and layers happens are results of processing messages
        from X server (see FROMX11_WINDOWPOSSIZE) */
-    if (!data->drag_canceled || OPAQUESIZE)
+    if (!data->wm_drag && (!data->drag_canceled || OPAQUESIZE))
     {
         if (OPAQUESIZE && data->drag_canceled)
         {
