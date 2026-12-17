@@ -260,7 +260,7 @@ static void TaskLaunch(struct Task *parent, struct Task *task, struct Hook *plHo
 
     /* Init new context. */
     pthread_t taskThread;
-    pthread_attr_t sattr;
+    pthread_attr_t cattr, sattr;
     void *stackptr;
     size_t stacksize;
     TEXT pthreadName[16] = {0};
@@ -273,8 +273,13 @@ static void TaskLaunch(struct Task *parent, struct Task *task, struct Hook *plHo
     params->tp_Task         = task;
     process_tags(tagList, params);
 
+    /* Nobody joins task threads, so they are created detached */
+    pthread_attr_init(&cattr);
+    pthread_attr_setdetachstate(&cattr, PTHREAD_CREATE_DETACHED);
+
     pthread_mutex_lock(&etask->iet_StartupMutex);
-    pthread_create(&taskThread, NULL, (APTR)__pthread_trampoline, params);
+    pthread_create(&taskThread, &cattr, (APTR)__pthread_trampoline, params);
+    pthread_attr_destroy(&cattr);
     pthread_setname_np(taskThread, pthreadName);
 
 
@@ -316,8 +321,12 @@ static void __pthread_trampoline(void *ptr)
     struct TaskParameters *params = (struct TaskParameters *)ptr;
     struct IntETask *etask = GetIntETask(params->tp_Task);
 
-    /* Obtaining semaphore means that task setup in parent is complete */
+    /* Obtaining semaphore means that task setup in parent is complete. The
+       mutex is only a gate: holding it for the life of the task would free a
+       locked mutex with the ETask and put it in front of every lock the task
+       takes (ThreadSanitizer's lock-order graph) */
     pthread_mutex_lock(&etask->iet_StartupMutex);
+    pthread_mutex_unlock(&etask->iet_StartupMutex);
     SET_THIS_TASK(params->tp_Task);
     switch (params->tp_ArgumentCount)
     {
