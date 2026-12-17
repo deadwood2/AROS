@@ -8,6 +8,9 @@
 #include <exec/semaphores.h>
 #include <proto/exec.h>
 
+extern VOID __sem_global_lock();
+extern VOID __sem_global_unlock();
+
 /*****************************************************************************
 
     NAME */
@@ -67,6 +70,7 @@
 
     /* Arbitrate for the semaphore structure - following like ObtainSema() */
     Forbid();
+    __sem_global_lock();
 
     sigSem->ss_QueueCount++;
     /*
@@ -124,6 +128,7 @@
         AddTail((struct List *)&sigSem->ss_WaitQueue, (struct Node *)bidMsg);
     }
     /* All done. */
+    __sem_global_unlock();
     Permit();
 
     return 0;

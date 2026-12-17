@@ -9,6 +9,9 @@
 #include "semaphores.h"
 #include "exec_intern.h"
 
+extern VOID __sem_global_lock();
+extern VOID __sem_global_unlock();
+
 /*****************************************************************************
 
     NAME */
@@ -53,6 +56,7 @@
 
     /* Arbitrate for the semaphore structure */
     Forbid();
+    __sem_global_lock();
     bidMsg->ssm_Semaphore = NULL;
 
     /*
@@ -72,12 +76,15 @@
             ReplyMsg(&bidMsg->ssm_Message);
 
             /* All done */
+            __sem_global_unlock();
             Permit();
             return;
         }
     }
 
-    /* No, it must have been fulfilled. Release the semaphore and done. */
+    /* Fulfilled - release it. Drop our lock first: ReleaseSemaphore()
+     * takes the same one. */
+    __sem_global_unlock();
     ReleaseSemaphore(sigSem);
 
     /* All done. */
