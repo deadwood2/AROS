@@ -124,6 +124,7 @@ $(AROS_LIB)/axrt.specs : $(SRCDIR)/$(CURDIR)/compiler/axrt.specs
 	@$(SED) -i -e "s|@AXRT_ABI@|$(RT_ABI)|g" $@
 
 $(AROS_LIB)/axrt.ld : $(SRCDIR)/$(CURDIR)/compiler/axrt.ld
+	@$(MKDIR) -p $(AROS_LIB)
 	@$(CP) $< $@
 
 %common
