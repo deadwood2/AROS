@@ -60,6 +60,14 @@ AROS_SH0(EndCLI, 41.3)
         if (cli->cli_CurrentInput && cli->cli_CurrentInput != cli->cli_StandardInput) {
             Close(cli->cli_CurrentInput);
             cli->cli_CurrentInput = cli->cli_StandardInput;
+
+            /* The script Execute made in T:, which the Shell deletes when a
+             * script ends; after EndCLI it does not see that end */
+            if (AROS_BSTR_strlen(cli->cli_CommandFile))
+            {
+                DeleteFile(AROS_BSTR_ADDR(cli->cli_CommandFile));
+                AROS_BSTR_setstrlen(cli->cli_CommandFile, 0);
+            }
         }
 
         cli->cli_Background = DOSTRUE;

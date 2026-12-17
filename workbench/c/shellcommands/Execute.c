@@ -145,12 +145,29 @@ AROS_SHA(STRPTR, ,ARGUMENTS, /F, NULL))
         }
 
         do {
+            BPTR old;
+
             count++;
-            __sprintf(tmpname, "%sTmp%lu%lu%lu%lu%lu", tmpdir,
-                      ((struct Process *)FindTask(NULL))->pr_TaskNum,
+            /* The address of the process too: AxRT programs are processes
+             * of their own, all with task number 1, and share T: */
+            __sprintf(tmpname, "%sTmp%lu%lx%lu%lu%lu%lu", tmpdir,
+                      proc->pr_TaskNum, (IPTR)proc,
                       ds.ds_Days, ds.ds_Minute, ds.ds_Tick, count);
+            /* Never take over a file that is there: another program may run
+             * it, or it may be one that cannot be written */
+            win = proc->pr_WindowPtr;
+            proc->pr_WindowPtr = (struct Window *)-1;
+            old = Lock(tmpname, SHARED_LOCK);
+            if (old || IoErr() != ERROR_OBJECT_NOT_FOUND)
+            {
+                proc->pr_WindowPtr = win;
+                UnLock(old);
+                SetIoErr(ERROR_OBJECT_IN_USE);
+                continue;
+            }
+            proc->pr_WindowPtr = win;
             tmpfile = Open(tmpname, MODE_NEWFILE);
-        } while (tmpfile == BNULL && IoErr() == ERROR_OBJECT_IN_USE);
+        } while (tmpfile == BNULL && IoErr() == ERROR_OBJECT_IN_USE && count < 100);
 
         if (tmpfile)
         {
