@@ -114,6 +114,24 @@ VOID X11BM_ClearPM(struct bitmap_data *data, HIDDT_Pixel bg)
 
 /****************************************************************************************/
 
+/*
+ * AxRT: fill a part of the pixmap with a pixel, through a GC of the caller
+ * (created here on first use), so the GC of the bitmap keeps its state.
+ */
+VOID X11BM_FillPMRect(OOP_Class *cl, OOP_Object *o, GC *gc, unsigned long pixel, int x, int y, int width, int height)
+{
+    struct bitmap_data *data = OOP_INST_DATA(cl, o);
+
+    if (width <= 0 || height <= 0)
+        return;
+    if (!*gc)
+        *gc = XCALL(XCreateGC, data->display, DRAWABLE(data), 0, NULL);
+    XCALL(XSetForeground, data->display, *gc, pixel);
+    XCALL(XFillRectangle, data->display, DRAWABLE(data), *gc, x, y, width, height);
+}
+
+/****************************************************************************************/
+
 BOOL X11BM_ResizePMIfNeeded(OOP_Class *cl, OOP_Object *o, UWORD reqwidth, UWORD reqheight, UWORD *actwidth, UWORD *actheight)
 {
     struct bitmap_data *data = OOP_INST_DATA(cl, o);

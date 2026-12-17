@@ -109,6 +109,13 @@ struct xwinnode
     Window	     masterxwindow;
     OOP_Object	    *bmobj; 
     BOOL    	     window_mapped;
+    /* AxRT: the window background and the size at the last ConfigureNotify,
+       for the strip a resize adds (NOTY_WINBACKGROUND, x11task_fill_strip()) */
+    BOOL             has_background;
+    unsigned long    background;
+    int              width;
+    int              height;
+    GC               fill_gc;
 };
 
 /* Messages used for sending info to the HIDD's task */
@@ -123,6 +130,10 @@ enum
         NOTY_HIDECURSOR
 };
 
+/* AxRT: background pixel and size of an Intuition window (fields background,
+   width and height); 5 and 6 belong to the window manager of Intuition */
+#define NOTY_WINBACKGROUND 7
+
 
 struct notify_msg
 {
@@ -132,9 +143,11 @@ struct notify_msg
      Window 	     xwindow;
      Window 	     masterxwindow;
      OOP_Object     *bmobj;     
-     /* Only for NOTY_RESIZEWINDOW */
+     /* Only for NOTY_RESIZEWINDOW and NOTY_WINBACKGROUND */
      ULONG  	     width;
      ULONG  	     height;
+     /* Only for NOTY_WINBACKGROUND */
+     unsigned long   background;
 };
 
 struct XKeyTableData

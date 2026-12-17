@@ -22,6 +22,7 @@ extern struct intuixchng intuixchng;
 
 VOID X11BM_ExposeFB(APTR data, WORD x, WORD y, WORD width, WORD height);
 BOOL X11BM_ResizePMIfNeeded(OOP_Class *cl, OOP_Object *o, UWORD reqwidth, UWORD reqheight, UWORD *actwidth, UWORD *actheight);
+VOID X11BM_FillPMRect(OOP_Class *cl, OOP_Object *o, GC *gc, unsigned long pixel, int x, int y, int width, int height);
 
 /****************************************************************************************/
 
@@ -144,6 +145,34 @@ AROS_INTH1(x11VBlank, struct Task *, task)
 
 /****************************************************************************************/
 
+/*
+ * AxRT: an Intuition window keeps its pixels when the window manager makes
+ * it larger (NorthWestGravity, OpenXWindow()), and the server sends Expose
+ * for the new strip, which X11BM_ExposeFB() copies from the pixmap. That
+ * part of the pixmap holds what an earlier, larger size left there, or was
+ * never drawn; it gets the background of the window first, so the strip
+ * shows that colour until Intuition draws the window at its new size.
+ * The Expose of the strip comes after the ConfigureNotify.
+ */
+static VOID x11task_fill_strip(struct xwinnode *node, int width, int height)
+{
+    OOP_Class *cl = OOP_OCLASS(node->bmobj);
+
+    if (node->has_background && (width > node->width || height > node->height))
+    {
+        LOCK_X11
+        if (width > node->width)
+            X11BM_FillPMRect(cl, node->bmobj, &node->fill_gc, node->background,
+                    node->width, 0, width - node->width, height);
+        if (height > node->height)
+            X11BM_FillPMRect(cl, node->bmobj, &node->fill_gc, node->background,
+                    0, node->height, width, height - node->height);
+        UNLOCK_X11
+    }
+    node->width = width;
+    node->height = height;
+}
+
 static VOID x11task_process_xevent(struct x11_staticdata *xsd, struct MinList *xwindowlist, XEvent *event,
         struct KeyReleaseInfo *kri, struct MinList *nmsg_list)
 {
@@ -241,6 +270,7 @@ static VOID x11task_process_xevent(struct x11_staticdata *xsd, struct MinList *x
                         msg->Height = actheight;
                         PutMsg(intuixchng.intuition_port,(struct Message *)msg);
                     }
+                    x11task_fill_strip(node, me->width, me->height);
                     msg = AllocMem(sizeof(struct FromX11Msg), MEMF_CLEAR);
                     msg->type   = FROMX11_WINDOWPOSSIZE;
                     msg->xwindow = me->window;
@@ -662,7 +692,30 @@ VOID x11task_entry(struct x11task_params *xtpparam)
                             if (node->xwindow == nmsg->xwindow)
                             {
                                 Remove((struct Node *) node);
+                                if (node->fill_gc)
+                                {
+                                    LOCK_X11
+                                    XCALL(XFreeGC, nmsg->xdisplay, node->fill_gc);
+                                    UNLOCK_X11
+                                }
                                 FreeMem(node, sizeof(struct xwinnode));
+                            }
+                        }
+                        ReplyMsg((struct Message *) nmsg);
+                        break;
+                    }
+                case NOTY_WINBACKGROUND:
+                    {
+                        struct xwinnode *node;
+
+                        ForeachNode(&xwindowlist, node)
+                        {
+                            if (node->xwindow == nmsg->xwindow)
+                            {
+                                node->has_background = TRUE;
+                                node->background = nmsg->background;
+                                node->width = nmsg->width;
+                                node->height = nmsg->height;
                             }
                         }
                         ReplyMsg((struct Message *) nmsg);
