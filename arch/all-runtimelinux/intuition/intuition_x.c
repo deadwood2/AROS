@@ -228,6 +228,28 @@ VOID HandleFromX11(struct IntuitionBase *IntuitionBase)
     }
 }
 
+static APTR old_WhichLayer;
+static struct IntuitionBase *whichlayer_ibase;
+static struct Layer *WhichLayerAt_X11(struct Screen *scr, LONG x, LONG y, struct IntuitionBase *IntuitionBase);
+
+/*
+ * Every window here has its own Layer_Info (and X window), so the generic
+ * WhichLayer() finds nothing on a screen's LayerInfo. For a screen, ask the X
+ * server which window is at that point instead; other Layer_Infos (the ones
+ * inside windows) keep the original function. Installed with SetFunction().
+ */
+static struct Layer *axrt_WhichLayer(struct Layer_Info *li, LONG x, LONG y, struct Library *LayersBase)
+{
+    struct IntuitionBase *IntuitionBase = whichlayer_ibase;
+    struct Screen *scr;
+
+    for (scr = IntuitionBase->FirstScreen; scr; scr = scr->NextScreen)
+        if (&scr->LayerInfo == li)
+            return WhichLayerAt_X11(scr, x, y, IntuitionBase);
+
+    return ((struct Layer *(*)(struct Layer_Info *, LONG, LONG, struct Library *))old_WhichLayer)(li, x, y, LayersBase);
+}
+
 VOID StartupIntuitionX(struct IntuitionBase *IntuitionBase)
 {
     struct Task *x11task = NULL;
@@ -276,6 +298,11 @@ VOID StartupIntuitionX(struct IntuitionBase *IntuitionBase)
         WSL_workaround = TRUE;
         bug("<<INFO>>: WSL workaround enabled in Intuition\n");
     }
+
+    /* Screen-wide WhichLayer() through the X server (WhichLayer is LVO 22) */
+    whichlayer_ibase = IntuitionBase;
+    old_WhichLayer = SetFunction((struct Library *)GetPrivIBase(IntuitionBase)->LayersBase,
+                                 -22 * LIB_VECTSIZE, (APTR)axrt_WhichLayer);
 }
 
 
@@ -517,6 +544,61 @@ static struct Layer *int_searchchildren(Window w, struct IntuitionBase *Intuitio
 
     XFree(children);
     return l;
+}
+
+static struct Layer *int_searchscreen(struct Screen *scr, Window w)
+{
+    struct Window *win;
+
+    for (win = scr->FirstWindow; win; win = win->NextWindow)
+        if (((struct IntWindow *)win)->XWindow == w)
+            return win->WLayer;
+
+    return NULL;
+}
+
+static struct Layer *int_searchscreenchildren(struct Screen *scr, Display *xd, Window w)
+{
+    struct Layer *l = NULL;
+    Window root, parent, *children = NULL;
+    unsigned int count = 0;
+    int i;
+
+    if (!XQueryTree(xd, w, &root, &parent, &children, &count))
+        return NULL;
+
+    for (i = (int)count - 1; i >= 0 && !l; i--)
+    {
+        l = int_searchscreen(scr, children[i]);
+        if (!l)
+            l = int_searchscreenchildren(scr, xd, children[i]);
+    }
+
+    if (children)
+        XFree(children);
+    return l;
+}
+
+/* Layer of the topmost window of this screen at screen position x, y */
+static struct Layer *WhichLayerAt_X11(struct Screen *scr, LONG x, LONG y, struct IntuitionBase *IntuitionBase)
+{
+    struct Layer *l;
+    Display *xd;
+    Window root, child = 0;
+    int dx, dy;
+
+    xd = ((struct intuixchng *)GetPrivIBase(IntuitionBase)->intuixchng)->xdisplay;
+    root = RootWindow(xd, DefaultScreen(xd));
+
+    /* The topmost child of the root at that point: a WM frame, or the window
+       itself when it has no frame */
+    if (!XTranslateCoordinates(xd, root, root, x + scr->LeftEdge, y + scr->TopEdge, &dx, &dy, &child) || !child)
+        return NULL;
+
+    if ((l = int_searchscreen(scr, child)))
+        return l;
+
+    return int_searchscreenchildren(scr, xd, child);
 }
 
 struct Layer *WhichLayer_X11(struct Layer_Info *li, LONG x, LONG y, struct IntuitionBase *IntuitionBase)
