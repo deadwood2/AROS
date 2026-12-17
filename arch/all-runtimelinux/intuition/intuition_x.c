@@ -42,6 +42,9 @@ enum
     ATOM__NET_WM_WINDOW_TYPE_DESKTOP,
     ATOM__NET_WM_WINDOW_TYPE_NORMAL,
     ATOM__NET_WM_WINDOW_TYPE_DOCK,
+    ATOM__NET_WM_STATE,
+    ATOM__NET_WM_STATE_SKIP_TASKBAR,
+    ATOM__NET_WM_STATE_SKIP_PAGER,
     ATOM__NET_WM_NAME,
     ATOM_UTF8_STRING,
 
@@ -361,15 +364,18 @@ VOID StartupIntuitionX(struct IntuitionBase *IntuitionBase)
     atoms[ATOM__NET_ACTIVE_WINDOW]          = XInternAtom(xd, "_NET_ACTIVE_WINDOW",             True);
     atoms[ATOM__NET_RESTACK_WINDOW]         = XInternAtom(xd, "_NET_RESTACK_WINDOW",            True);
     atoms[ATOM__NET_MOVERESIZE_WINDOW]      = XInternAtom(xd, "_NET_MOVERESIZE_WINDOW",         True);
-    /* Created when missing: the X server rejects a property or a value with
-       BadAtom for an atom it does not have (a server without a window
-       manager), and a window manager started after the program still finds
-       the types, titles and hints */
+    /* Created when missing: the properties of the windows and their values,
+       which the X server rejects with BadAtom for an atom it does not have
+       (a server without a window manager), and a window manager started
+       after the program still finds the types, titles, states and hints */
     atoms[ATOM_WM_DELETE_WINDOW]            = XInternAtom(xd, "WM_DELETE_WINDOW",               False);
     atoms[ATOM__NET_WM_WINDOW_TYPE]         = XInternAtom(xd, "_NET_WM_WINDOW_TYPE",            False);
     atoms[ATOM__NET_WM_WINDOW_TYPE_DESKTOP] = XInternAtom(xd, "_NET_WM_WINDOW_TYPE_DESKTOP",    False);
     atoms[ATOM__NET_WM_WINDOW_TYPE_NORMAL]  = XInternAtom(xd, "_NET_WM_WINDOW_TYPE_NORMAL",     False);
     atoms[ATOM__NET_WM_WINDOW_TYPE_DOCK]    = XInternAtom(xd, "_NET_WM_WINDOW_TYPE_DOCK",       False);
+    atoms[ATOM__NET_WM_STATE]               = XInternAtom(xd, "_NET_WM_STATE",                  False);
+    atoms[ATOM__NET_WM_STATE_SKIP_TASKBAR]  = XInternAtom(xd, "_NET_WM_STATE_SKIP_TASKBAR",     False);
+    atoms[ATOM__NET_WM_STATE_SKIP_PAGER]    = XInternAtom(xd, "_NET_WM_STATE_SKIP_PAGER",       False);
     atoms[ATOM__NET_WM_NAME]                = XInternAtom(xd, "_NET_WM_NAME",                   False);
     atoms[ATOM_UTF8_STRING]                 = XInternAtom(xd, "UTF8_STRING",                    False);
 
@@ -856,8 +862,19 @@ VOID SendToWM_SetScreenBarTitle(struct Window *win, struct IntuitionBase *Intuit
     }
 }
 
-VOID OpenXWindow(struct Window *win, struct BitMap **windowBitMap, struct Layer_Info **layerInfo,
-        struct IntuitionBase *IntuitionBase, struct GfxBase *GfxBase, struct LayersBase * LayersBase)
+/* A window the user moves by a drag gadget of its own, as the borderless
+   button banks of DOpus5 do; menus and pop-ups have no such gadget */
+static BOOL HasDragGadget(struct Gadget *gad)
+{
+    for (; gad; gad = gad->NextGadget)
+        if ((gad->GadgetType & GTYP_SYSTYPEMASK) == GTYP_WDRAGGING)
+            return TRUE;
+    return FALSE;
+}
+
+VOID OpenXWindow(struct Window *win, struct Gadget *gadgets, struct BitMap **windowBitMap,
+        struct Layer_Info **layerInfo, struct IntuitionBase *IntuitionBase, struct GfxBase *GfxBase,
+        struct LayersBase * LayersBase)
 {
     Display *xd;
     Window xw;
@@ -909,16 +926,31 @@ VOID OpenXWindow(struct Window *win, struct BitMap **windowBitMap, struct Layer_
     XSetClassHint(xd, xw, classhint);
     XFree(classhint);
 
-    /* Set _NET_WM_WINDOW_TYPE */
+    /* Set _NET_WM_WINDOW_TYPE: borderless windows (menus, pop-ups) are docks,
+       above the other windows and not on the panel, unless the user can
+       move them like the window of a program */
     window_type_value = atoms[ATOM__NET_WM_WINDOW_TYPE_NORMAL];
 
-    if ((win->Flags & WFLG_BORDERLESS) && !(win->Flags & WFLG_BACKDROP))
+    if ((win->Flags & WFLG_BORDERLESS) && !(win->Flags & WFLG_BACKDROP) && !HasDragGadget(gadgets))
         window_type_value = atoms[ATOM__NET_WM_WINDOW_TYPE_DOCK];
 
     if (win->Flags & WFLG_BACKDROP)
         window_type_value = atoms[ATOM__NET_WM_WINDOW_TYPE_DESKTOP];
 
     XChangeProperty(xd, xw, atoms[ATOM__NET_WM_WINDOW_TYPE], XA_ATOM, 32, PropModeReplace, (unsigned char *) &window_type_value, 1);
+
+    /* A borderless window the user moves by its drag gadget is a tool palette
+       (the button banks of DOpus5): stacked like the other windows, but not
+       on the panel, in the pager or in Alt+Tab. The initial state, read by
+       the window manager when the window maps */
+    if ((win->Flags & WFLG_BORDERLESS) && !(win->Flags & WFLG_BACKDROP) && HasDragGadget(gadgets))
+    {
+        Atom state[2];
+
+        state[0] = atoms[ATOM__NET_WM_STATE_SKIP_TASKBAR];
+        state[1] = atoms[ATOM__NET_WM_STATE_SKIP_PAGER];
+        XChangeProperty(xd, xw, atoms[ATOM__NET_WM_STATE], XA_ATOM, 32, PropModeReplace, (unsigned char *) state, 2);
+    }
 
     /* Inform the window manager not to put any decorations on the window, they will be rendered by Intuition */
     {

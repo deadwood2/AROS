@@ -46,6 +46,7 @@ struct OpenWindowActionMsg
     struct Region               *shape;
     struct Hook                 *shapehook;
     struct Layer                *parentlayer;
+    struct Gadget               *gadgets;      /* AxRT: WA_Gadgets, for OpenXWindow() */
     BOOL                             invisible;
     BOOL                             success;
 };
@@ -1066,6 +1067,7 @@ moreFlags |= (name); else moreFlags &= ~(name)
     msg.shape = shape;
     msg.shapehook = shapehook;
     msg.parentlayer = parentl;
+    msg.gadgets = nw.FirstGadget;
     msg.invisible = windowinvisible;
     msg.success = FALSE;
 
@@ -1310,7 +1312,7 @@ static VOID int_openwindow(struct OpenWindowActionMsg *msg,
     if (w->Width == 0) w->Width = 1;
     if (w->Height == 0) w->Height = 1;
 
-    OpenXWindow(w, &windowBitMap, &layerInfo, IntuitionBase, GfxBase, LayersBase);
+    OpenXWindow(w, msg->gadgets, &windowBitMap, &layerInfo, IntuitionBase, GfxBase, LayersBase);
 
 #ifdef SKINS
     //install transp layer hook!
