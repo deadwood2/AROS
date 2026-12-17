@@ -862,7 +862,7 @@ struct IntIntuiMessage
     (gi)->gi_RastPort = (IS_SCREEN_GADGET(gad) ? \
     ((gi)->gi_Screen->BarLayer ? (gi)->gi_Screen->BarLayer->rp : NULL) : \
     (IS_BORDER_GADGET(gad) ?  (w)->BorderRPort : \
-    ((req) ? ((req)->ReqLayer->rp) : (w)->RPort)) \
+    ((req) && (req)->ReqLayer ? ((req)->ReqLayer->rp) : (w)->RPort)) \
 )
 
 

@@ -138,6 +138,30 @@ static VOID int_request(struct RequestActionMsg *msg,
 
     requester->ReqLayer = NULL;
     
+    /* A requester of no size (InitRequester() leaves Width and Height 0)
+       blocks the window without drawing anything: programs put one in a
+       window to keep the user out of it while they are busy (Directory
+       Opus: SetWindowBusy()). It gets no layer. */
+    if (requester->Width <= 0 || requester->Height <= 0)
+    {
+        requester->RWindow = window;
+        requester->LeftEdge = left - wleft;
+        requester->TopEdge = top - wtop;
+
+        gadgets = requester->ReqGadget;
+        requester->ReqGadget = NULL;
+
+        requester->OlderRequest = window->FirstRequest;
+        window->FirstRequest = requester;
+        ++window->ReqCount;
+        requester->Flags |= REQACTIVE;
+
+        AddGList(window, gadgets, 0, -1, requester);
+
+        msg->success = TRUE;
+        return;
+    }
+
     if ((right >= left) && (bottom >= top))
     {
         requester->ReqLayer = CreateUpfrontHookLayer(

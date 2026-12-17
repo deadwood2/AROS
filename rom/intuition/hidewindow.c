@@ -130,7 +130,8 @@ static VOID int_hidewindow(struct HideWindowActionMsg *msg,
 
         for (req = window->FirstRequest; req; req = req->OlderRequest)
         {
-            ChangeLayerVisibility(req->ReqLayer, FALSE);
+            if (req->ReqLayer)
+                ChangeLayerVisibility(req->ReqLayer, FALSE);
         }
 
         UNLOCK_REFRESH(screen);

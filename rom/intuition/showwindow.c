@@ -128,7 +128,8 @@ static VOID int_showwindow(struct ShowWindowActionMsg *msg,
 
         for (req = window->FirstRequest; req; req = req->OlderRequest)
         {
-            ChangeLayerVisibility(req->ReqLayer, TRUE);
+            if (req->ReqLayer)
+                ChangeLayerVisibility(req->ReqLayer, TRUE);
         }
 
         CheckLayers(screen, IntuitionBase);

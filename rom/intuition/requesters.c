@@ -86,7 +86,12 @@ static void ReqPrintIText(struct Screen *scr, struct DrawInfo *dri,
 void render_requester(struct Requester *requester, struct IntuitionBase *IntuitionBase)
 {
     struct GfxBase *GfxBase = GetPrivIBase(IntuitionBase)->GfxBase;
-    struct RastPort *rp = requester->ReqLayer->rp;
+    struct RastPort *rp;
+
+    /* A requester of no size has no layer (request.c) */
+    if (!requester->ReqLayer)
+        return;
+    rp = requester->ReqLayer->rp;
 
     if ((requester->Flags & NOREQBACKFILL) == 0)
         SetRast(rp, requester->BackFill);
