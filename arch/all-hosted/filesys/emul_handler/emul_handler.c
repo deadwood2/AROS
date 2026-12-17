@@ -326,8 +326,10 @@ const ULONG sizes[] = {
 static SIPTR examine(struct emulbase *emulbase, struct filehandle *fh,
              struct FileInfoBlock *fib)
 {
+    /* AxRT: room for a whole host name (up to 255 bytes); the FileInfoBlock
+       gets its first 107 characters */
     UBYTE buff[sizeof(struct ExAllData) +
-               sizeof(fib->fib_FileName) + 1 +
+               256 + 1 +
                sizeof(fib->fib_Comment) + 1];
     struct ExAllData *ead = (APTR)&buff[0];
     SIPTR err;
@@ -339,10 +341,11 @@ static SIPTR examine(struct emulbase *emulbase, struct filehandle *fh,
     memset(fib, 0, sizeof(*fib));
 
     if (ead->ed_Name) {
-        fib->fib_FileName[0] = strlen(ead->ed_Name) + 1;
-        if (fib->fib_FileName[0] > sizeof(fib->fib_FileName)-1)
-            fib->fib_FileName[0] = sizeof(fib->fib_FileName)-1;
-        CopyMem(ead->ed_Name, &fib->fib_FileName[1], fib->fib_FileName[0]);
+        size_t len = strlen(ead->ed_Name);
+        if (len > sizeof(fib->fib_FileName) - 1)
+            len = sizeof(fib->fib_FileName) - 1;
+        fib->fib_FileName[0] = (UBYTE)len;
+        CopyMem(ead->ed_Name, &fib->fib_FileName[1], len);
     }
 
     if (ead->ed_Comment) {
