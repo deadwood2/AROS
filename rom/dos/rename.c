@@ -99,6 +99,11 @@
         char *pos;
         const char *pos2;
 
+        if (strlen(newName) >= sizeof(buf2))
+        {
+            SetIoErr(ERROR_LINE_TOO_LONG);
+            return DOSFALSE;
+        }
         strcpy(buf2, newName);
         pos = strrchr(buf2, '/');
         if (!pos)
