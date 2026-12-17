@@ -39,6 +39,8 @@ enum
     ATOM__NET_WM_WINDOW_TYPE_DESKTOP,
     ATOM__NET_WM_WINDOW_TYPE_NORMAL,
     ATOM__NET_WM_WINDOW_TYPE_DOCK,
+    ATOM__NET_WM_NAME,
+    ATOM_UTF8_STRING,
 
     ATOM__MOTIF_WM_HINTS,
 
@@ -58,6 +60,9 @@ enum
 
 static Atom atoms[ATOM_LAST];
 static Display *sendeventxd;
+
+/* glibc: base name of the program's executable */
+extern char *program_invocation_short_name;
 
 static BOOL WSL_workaround = FALSE;
 
@@ -282,12 +287,14 @@ VOID StartupIntuitionX(struct IntuitionBase *IntuitionBase)
     /* Created when missing: the X server rejects a property or a value with
        BadAtom for an atom it does not have (a server without a window
        manager), and a window manager started after the program still finds
-       the types and hints */
+       the types, titles and hints */
     atoms[ATOM_WM_DELETE_WINDOW]            = XInternAtom(xd, "WM_DELETE_WINDOW",               False);
     atoms[ATOM__NET_WM_WINDOW_TYPE]         = XInternAtom(xd, "_NET_WM_WINDOW_TYPE",            False);
     atoms[ATOM__NET_WM_WINDOW_TYPE_DESKTOP] = XInternAtom(xd, "_NET_WM_WINDOW_TYPE_DESKTOP",    False);
     atoms[ATOM__NET_WM_WINDOW_TYPE_NORMAL]  = XInternAtom(xd, "_NET_WM_WINDOW_TYPE_NORMAL",     False);
     atoms[ATOM__NET_WM_WINDOW_TYPE_DOCK]    = XInternAtom(xd, "_NET_WM_WINDOW_TYPE_DOCK",       False);
+    atoms[ATOM__NET_WM_NAME]                = XInternAtom(xd, "_NET_WM_NAME",                   False);
+    atoms[ATOM_UTF8_STRING]                 = XInternAtom(xd, "UTF8_STRING",                    False);
 
     atoms[ATOM__MOTIF_WM_HINTS]             = XInternAtom(xd, "_MOTIF_WM_HINTS",                False);
 
@@ -716,17 +723,44 @@ VOID OpenScreenBarXWindow(struct BitMap *screenBitmap, struct BitMap **barBitMap
     int_completewindowopening(xw, screenBitmap, width, height, barBitMap, layerInfo, IntuitionBase);
 }
 
-/* Window title for the window manager and the panel; no title removes it */
+/* Window title for the window manager and the panel: WM_NAME as a STRING
+   (ISO 8859-1, the charset of Intuition titles) and _NET_WM_NAME with the
+   same text in UTF-8, which EWMH panels read first. No title removes both. */
+static VOID storewindowtitle(Display *xd, Window xw, CONST_STRPTR title)
+{
+    unsigned char utf8[512];
+    int n = 0;
+
+    if (!title)
+    {
+        XDeleteProperty(xd, xw, XA_WM_NAME);
+        XDeleteProperty(xd, xw, atoms[ATOM__NET_WM_NAME]);
+        return;
+    }
+
+    XStoreName(xd, xw, (const char *)title);
+    for (; *title && n + 2 <= (int)sizeof(utf8); title++)
+    {
+        UBYTE c = *title;
+
+        if (c < 0x80)
+            utf8[n++] = c;
+        else
+        {
+            utf8[n++] = 0xC0 | (c >> 6);
+            utf8[n++] = 0x80 | (c & 0x3F);
+        }
+    }
+    XChangeProperty(xd, xw, atoms[ATOM__NET_WM_NAME], atoms[ATOM_UTF8_STRING], 8, PropModeReplace, utf8, n);
+}
+
 VOID SetXWindowTitle(struct Window *win, struct IntuitionBase *IntuitionBase)
 {
     Window xw = IW(win)->XWindow;
 
     if (xw)
     {
-        if (win->Title)
-            XStoreName(sendeventxd, xw, (const char *)win->Title);
-        else
-            XDeleteProperty(sendeventxd, xw, XA_WM_NAME);
+        storewindowtitle(sendeventxd, xw, win->Title);
         XFlush(sendeventxd);
     }
 }
@@ -771,8 +805,7 @@ VOID OpenXWindow(struct Window *win, struct BitMap **windowBitMap, struct Layer_
         attr.bit_gravity = NorthWestGravity;
         XChangeWindowAttributes(xd, xw, CWBitGravity, &attr);
     }
-    if (win->Title)
-        XStoreName(xd, xw, win->Title);
+    storewindowtitle(xd, xw, win->Title);
 
     XSelectInput(xd, xw, ButtonPressMask | ButtonReleaseMask | ExposureMask | PointerMotionMask | StructureNotifyMask
             | KeyPressMask | KeyReleaseMask | FocusChangeMask);
@@ -789,9 +822,10 @@ VOID OpenXWindow(struct Window *win, struct BitMap **windowBitMap, struct Layer_
     XSetWMNormalHints(xd, xw, hints);
     XFree(hints);
 
-    /* Set the window class */
+    /* Set the window class; the instance name is the program's, so the
+       panel and the window manager can tell the programs apart */
     classhint = XAllocClassHint();
-    classhint->res_name = NULL;
+    classhint->res_name = program_invocation_short_name;
     classhint->res_class = INTUIXWINDOWCLASS;
     XSetClassHint(xd, xw, classhint);
     XFree(classhint);
