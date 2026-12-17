@@ -45,6 +45,9 @@
 
 #include <aros/detach.h>
 
+#include <stdio.h>
+#include <stdlib.h>
+
 #include "windowdecorclass.h"
 #include "screendecorclass.h"
 #include "menudecorclass.h"
@@ -166,12 +169,37 @@ char usage[] =
     "Decoration:\n"
     "Arguments:\n";
 
+/*
+ * AxRuntime: a program may name the skin of its windows in AXRT_THEME, a
+ * variable of its Linux environment holding an AmigaDOS path (for example
+ * ROOT:home/user/.cache/skin). THEME: then leads there instead of to the
+ * skin S:User-Startup assigned, for the decorator and everything else that
+ * reads THEME:. A path that does not exist leaves THEME: as it is.
+ */
+static void AssignThemeFromEnvironment(void)
+{
+    const char *path = getenv("AXRT_THEME");
+    BPTR lock;
+
+    if (path == NULL || path[0] == '\0')
+        return;
+    if ((lock = Lock((CONST_STRPTR)path, SHARED_LOCK)) == BNULL)
+    {
+        printf("<<WARNING>>: AXRT_THEME: no skin at %s, THEME: stays\n", path);
+        return;
+    }
+    if (!AssignLock("THEME", lock))
+        UnLock(lock);
+}
+
 int main_Decoration(void)
 {
     struct  NewDecorator *decor;
     struct MsgPort *port;
 
     IPTR rd_Args[] = {0, 0, };
+
+    AssignThemeFromEnvironment();
 
     // struct RDArgs *args, *newargs;
 
