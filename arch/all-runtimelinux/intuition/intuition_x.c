@@ -288,11 +288,45 @@ static VOID sendxevent(XEvent *event, struct IntuitionBase *IntuitionBase)
     XFlush(xd);
 }
 
+/*
+ * Whether the window manager has to be asked to close, move or resize a
+ * window. An EWMH window manager names its check window in
+ * _NET_SUPPORTING_WM_CHECK of the root window; without one nobody answers
+ * the _NET_* requests, so they would be lost. The _NET_* atoms alone tell
+ * nothing: any client may create them (xdotool, a window manager that has
+ * quit). Asked each time, as a window manager may start or stop while the
+ * program runs.
+ */
+static BOOL askwm(void)
+{
+    Display *xd = sendeventxd;
+    Atom check, type = None;
+    int format = 0;
+    unsigned long count = 0, extra = 0;
+    unsigned char *data = NULL;
+    BOOL running = FALSE;
+
+    if (WSL_workaround)
+        return FALSE;
+
+    check = XInternAtom(xd, "_NET_SUPPORTING_WM_CHECK", True);
+    if (check != None &&
+        XGetWindowProperty(xd, RootWindow(xd, DefaultScreen(xd)), check, 0, 1, False, XA_WINDOW,
+                           &type, &format, &count, &extra, &data) == Success)
+    {
+        running = (type == XA_WINDOW && format == 32 && count == 1);
+        if (data)
+            XFree(data);
+    }
+
+    return running;
+}
+
 VOID SendToWM_Close(struct Window *win, struct IntuitionBase *IntuitionBase)
 {
     Window w = IW(win)->XWindow;
 
-    if (likely(WSL_workaround == FALSE))
+    if (likely(askwm()))
     {
         XEvent event;
 
@@ -373,7 +407,7 @@ VOID SendToWM_Move(struct Window *win, WORD new_left, WORD new_top, struct Intui
 {
     Window w = IW(win)->XWindow;
 
-    if (likely(WSL_workaround == FALSE))
+    if (likely(askwm()))
     {
         XEvent event;
 
@@ -401,7 +435,7 @@ VOID SendToWM_Resize(struct Window *win, WORD new_width, WORD new_height, struct
 {
     Window w = IW(win)->XWindow;
 
-    if (likely(WSL_workaround == FALSE))
+    if (likely(askwm()))
     {
         XEvent event;
 
