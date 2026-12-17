@@ -516,6 +516,7 @@ LONG DoOpen(struct emulbase *emulbase, struct filehandle *fh, LONG access, LONG 
          */
         int flags = O_RDONLY;
         BOOL later = (access != ACCESS_READ && mode == MODE_OLDFILE);
+        BOOL reading;
         if (access != ACCESS_READ && !later)
             flags = O_RDWR;
 
@@ -528,6 +529,7 @@ LONG DoOpen(struct emulbase *emulbase, struct filehandle *fh, LONG access, LONG 
         case MODE_READWRITE:
             flags |= O_CREAT;
         }
+        reading = (flags == O_RDONLY);
 
         r = emulbase->pdata.SysIFace->open(fh->hostname, flags, 0770);
         AROS_HOST_BARRIER
@@ -550,7 +552,12 @@ LONG DoOpen(struct emulbase *emulbase, struct filehandle *fh, LONG access, LONG 
             ret = 0;
         }
         else
+        {
             ret = err_u2a(emulbase);
+            /* Only reading was asked for, and the host refused it */
+            if (reading && *emulbase->pdata.SysIFace->__error() == EACCES)
+                ret = ERROR_READ_PROTECTED;
+        }
     }
 
     if (AllowDir && S_ISDIR(st.st_mode))
