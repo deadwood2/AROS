@@ -1,6 +1,13 @@
+/*
+ * The output section has a name of its own: as an implicit linker script
+ * (listed among the objects) a second ".data" lands in a segment of its own
+ * next to the default one, and Valgrind then drops the debug information and
+ * the unwind tables of the whole object ("Can't make sense of .data section
+ * mapping").
+ */
 SECTIONS
 {
-  .data :
+  .data.aros :
   {
     . = ALIGN(8);
     HIDDEN(__LIBS_LIST__ = .);
