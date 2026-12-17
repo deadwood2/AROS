@@ -172,6 +172,7 @@ static int GM_UNIQUENAME(Open)
                 D(bug("clipboard.device/Found ram:\n"));
                 D(bug("clipboard.device/Checking for ram:clipboards\n"));
 
+                UnLock(tempLock);
                 if (!(tempLock = Lock("ram:clipboards", ACCESS_READ)))
                 {
                     D(bug("clipboard.device/Not found -- creating ram:Clipboards.\n"));
