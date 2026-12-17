@@ -14,6 +14,17 @@ Codebase needs to support following 2 use cases:
     Additionally, "iconify" is mapped to "minimize". There is no "maximize" function. Customs gadgets will be
     rendered and they will support any application-defined events correctly.
 
+1b) AxRT program asking for the frame of the native Window Manager
+
+    A window opened with WA_HostDecoration (intuition/extensions.h) keeps the left, right and bottom borders
+    of Intuition, with the size gadget and the gadgets of the application, but has neither its title bar nor
+    the drag, close, depth and zoom gadgets. _MOTIF_WM_HINTS asks the window manager for its own frame
+    instead: title bar, minimize, maximize (with a size or zoom gadget asked for), close (with a close gadget
+    asked for), move (with a drag bar asked for) and resize (with a size gadget). Close from the frame becomes
+    IDCMP_CLOSEWINDOW as in case 1; maximize and restore come as ConfigureNotify with a new position and size
+    at once. The size hints have static gravity: the position of the window is that of its inner X window,
+    not of the frame.
+
 2) Intuition acting as Window Manager for non AxRT programs
 
     In this case Intuition (as Window Manager) will create border/parent window that will be following Intuition

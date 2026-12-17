@@ -65,6 +65,7 @@ enum
 };
 
 #define GRAVITY_NORTHWEST   (1 << 0)
+#define GRAVITY_STATIC      10
 #define VALID_X             (1 << 8)
 #define VALID_Y             (1 << 9)
 #define VALID_WIDTH         (1 << 10)
@@ -72,6 +73,21 @@ enum
 #define CLIENT_PAGER        (1 << 13)
 
 #define likely(x)           __builtin_expect(!!(x), 1)
+
+/* _MOTIF_WM_HINTS (Motif MwmUtil.h) */
+#define MWM_HINTS_FUNCTIONS     (1L << 0)
+#define MWM_HINTS_DECORATIONS   (1L << 1)
+#define MWM_FUNC_RESIZE         (1L << 1)
+#define MWM_FUNC_MOVE           (1L << 2)
+#define MWM_FUNC_MINIMIZE       (1L << 3)
+#define MWM_FUNC_MAXIMIZE       (1L << 4)
+#define MWM_FUNC_CLOSE          (1L << 5)
+#define MWM_DECOR_BORDER        (1L << 1)
+#define MWM_DECOR_RESIZEH       (1L << 2)
+#define MWM_DECOR_TITLE         (1L << 3)
+#define MWM_DECOR_MENU          (1L << 4)
+#define MWM_DECOR_MINIMIZE      (1L << 5)
+#define MWM_DECOR_MAXIMIZE      (1L << 6)
 
 static Atom atoms[ATOM_LAST];
 static unsigned long *application_icon;
@@ -277,6 +293,11 @@ VOID HandleFromX11(struct IntuitionBase *IntuitionBase)
         }
         case(FROMX11_CLOSEWINDOW):
         {
+            /* A window in the frame of the window manager closes from there
+               only when it asked for a close gadget (the frame offers no close
+               button then, but the window manager may still ask) */
+            if (win && IW(win)->HostDecoration && !(IW(win)->HostFlags & WFLG_CLOSEGADGET))
+                win = NULL;
             if (win) ih_fire_intuimessage(win,
                                  IDCMP_CLOSEWINDOW,
                                  0,
@@ -625,7 +646,10 @@ VOID SendToWM_Move(struct Window *win, WORD new_left, WORD new_top, struct Intui
         event.xclient.window = w;
         event.xclient.message_type = atoms[ATOM__NET_MOVERESIZE_WINDOW];
         event.xclient.format = 32;
-        event.xclient.data.l[0] = CLIENT_PAGER | VALID_Y | VALID_X | GRAVITY_NORTHWEST;
+        /* A window in the frame of the window manager gives the place of
+           the window itself, not of the frame (static gravity) */
+        event.xclient.data.l[0] = CLIENT_PAGER | VALID_Y | VALID_X |
+            (IW(win)->HostDecoration ? GRAVITY_STATIC : GRAVITY_NORTHWEST);
         event.xclient.data.l[1] = new_left;
         event.xclient.data.l[2] = new_top;
 
@@ -653,7 +677,8 @@ VOID SendToWM_Resize(struct Window *win, WORD new_width, WORD new_height, struct
         event.xclient.window = w;
         event.xclient.message_type = atoms[ATOM__NET_MOVERESIZE_WINDOW];
         event.xclient.format = 32;
-        event.xclient.data.l[0] = CLIENT_PAGER | VALID_WIDTH | VALID_HEIGHT | GRAVITY_NORTHWEST;
+        event.xclient.data.l[0] = CLIENT_PAGER | VALID_WIDTH | VALID_HEIGHT |
+            (IW(win)->HostDecoration ? GRAVITY_STATIC : GRAVITY_NORTHWEST);
         event.xclient.data.l[1] = 0;
         event.xclient.data.l[2] = 0;
         event.xclient.data.l[3] = new_width;
@@ -1054,6 +1079,14 @@ VOID OpenXWindow(struct Window *win, struct Gadget *gadgets, struct BitMap **win
     hints->y        = win->TopEdge;
     hints->width    = win->Width;
     hints->height   = win->Height;
+    /* In the frame of the window manager the position is that of the window
+       itself: the frame goes around it, and a window reopened at its saved
+       position does not creep down by the height of the title bar */
+    if (IW(win)->HostDecoration)
+    {
+        hints->flags |= PWinGravity;
+        hints->win_gravity = StaticGravity;
+    }
     XSetWMNormalHints(xd, xw, hints);
     XFree(hints);
 
@@ -1091,7 +1124,9 @@ VOID OpenXWindow(struct Window *win, struct Gadget *gadgets, struct BitMap **win
         XChangeProperty(xd, xw, atoms[ATOM__NET_WM_STATE], XA_ATOM, 32, PropModeReplace, (unsigned char *) state, 2);
     }
 
-    /* Inform the window manager not to put any decorations on the window, they will be rendered by Intuition */
+    /* Inform the window manager not to put any decorations on the window, they will be rendered by Intuition;
+       a window with WA_HostDecoration gets the frame of the window manager instead, with the buttons and
+       actions of the title bar gadgets it asked for */
     {
         struct
         {
@@ -1105,8 +1140,30 @@ VOID OpenXWindow(struct Window *win, struct Gadget *gadgets, struct BitMap **win
         Atom _motif_wm_hints = atoms[ATOM__MOTIF_WM_HINTS];
         /* All five fields go to the X server */
         memset(&mwmHints, 0, sizeof(mwmHints));
-        mwmHints.flags = (1L << 1); /* DECORATIONS */
+        mwmHints.flags = MWM_HINTS_DECORATIONS;
         mwmHints.decorations = 0; /* No decorations */
+        if (IW(win)->HostDecoration)
+        {
+            ULONG asked = IW(win)->HostFlags;
+
+            mwmHints.flags |= MWM_HINTS_FUNCTIONS;
+            mwmHints.functions = MWM_FUNC_MINIMIZE;
+            mwmHints.decorations = MWM_DECOR_BORDER | MWM_DECOR_TITLE | MWM_DECOR_MENU | MWM_DECOR_MINIMIZE;
+            if (asked & WFLG_DRAGBAR)
+                mwmHints.functions |= MWM_FUNC_MOVE;
+            if (asked & WFLG_SIZEGADGET)
+            {
+                mwmHints.functions |= MWM_FUNC_RESIZE;
+                mwmHints.decorations |= MWM_DECOR_RESIZEH;
+            }
+            if (asked & WFLG_HASZOOM)
+            {
+                mwmHints.functions |= MWM_FUNC_MAXIMIZE;
+                mwmHints.decorations |= MWM_DECOR_MAXIMIZE;
+            }
+            if (asked & WFLG_CLOSEGADGET)
+                mwmHints.functions |= MWM_FUNC_CLOSE;
+        }
         XChangeProperty(xd, xw, _motif_wm_hints, _motif_wm_hints, 32, PropModeReplace, (unsigned char *) &mwmHints, 5);
     }
 

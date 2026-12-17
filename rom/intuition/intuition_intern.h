@@ -1010,6 +1010,8 @@ struct IntWindow
     IPTR                    DecorUserBuffer;
 
     IPTR                    XWindow;
+    BOOL                    HostDecoration; /* AxRT: frame of the window manager (WA_HostDecoration) */
+    ULONG                   HostFlags;      /* AxRT: WFLG_ title bar gadgets the window asked for */
 };
 
 #define SPFLAG_ICONIFIED    	1

@@ -1146,7 +1146,9 @@ IPTR WinDecorClass__WDM_DRAW_WINBORDER(Class *cl, Object *obj, struct wdpDrawWin
         Draw(rp, right, window->BorderTop - 2);
     }
 
-    if (window->Title) INTERNAL_WDM_DRAW_WINTITLE(cl, obj, msg);
+    /* AxRT: the title of a window in the frame of the window manager is in
+       that frame */
+    if (window->Title && !IW(window)->HostDecoration) INTERNAL_WDM_DRAW_WINTITLE(cl, obj, msg);
 
     return TRUE;
 }

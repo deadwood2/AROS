@@ -28,6 +28,17 @@
 #define WA_ExtraGadget_Snapshot                 (WA_Dummy + 157)
 #define WA_ExtraGadget_Jump                     (WA_Dummy + 158)
 
+/* AxRuntime: WA_HostDecoration (BOOL, default FALSE) gives the window the
+   frame of the window manager of the host: its title bar with the title and
+   the buttons to minimise, to maximise (a window with a size or zoom
+   gadget) and to close (a window with a close gadget), and its moving and
+   resizing. Intuition then draws no title bar and none of the drag, close,
+   depth and zoom gadgets; the left, right and bottom borders, the size
+   gadget and the gadgets of the application stay. Closing from the window
+   manager sends IDCMP_CLOSEWINDOW. Borderless and backdrop windows, and
+   windows without a title bar, ignore it. */
+#define WA_HostDecoration                       (WA_Dummy + 170)
+
 
 /*= WA_ExtraTitlebarGadgets ================================================*/
 /*- Flags ------------------------------------------------------------------*/
