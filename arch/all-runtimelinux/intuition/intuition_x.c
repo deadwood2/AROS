@@ -14,6 +14,7 @@
 #include <dos/dostags.h>
 
 #include <intuition/intuition.h>
+#include <graphics/utf8text.h>
 
 #include "intuition_intern.h"
 #include "intuition_x.h"
@@ -1033,6 +1034,13 @@ static VOID storewindowtitle(Display *xd, Window xw, CONST_STRPTR title)
     }
 
     XStoreName(xd, xw, (const char *)title);
+    size_t length = strlen(title);
+    if (UTF8Multibyte(title, length))
+    {
+        XChangeProperty(xd, xw, atoms[ATOM__NET_WM_NAME], atoms[ATOM_UTF8_STRING],
+                        8, PropModeReplace, (const unsigned char *)title, length);
+        return;
+    }
     for (; *title && n + 2 <= (int)sizeof(utf8); title++)
     {
         UBYTE c = *title;

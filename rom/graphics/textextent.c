@@ -4,6 +4,9 @@
     Desc: Calculate the size a text needs in a specific rastport.
 */
 #include "graphics_intern.h"
+#include <graphics/utf8text.h>
+
+WORD utf8_extent(struct RastPort *, const char *, ULONG, struct TextExtent *, struct GfxBase *);
 #include <graphics/rastport.h>
 
 /*****************************************************************************
@@ -66,6 +69,12 @@
 *****************************************************************************/
 {
     AROS_LIBFUNC_INIT
+
+    if (rp->Flags & RPF_UTF8)
+    {
+        utf8_extent(rp, string, count, textExtent, GfxBase);
+        return;
+    }
 
     struct TextFont *tf = rp->Font;
 

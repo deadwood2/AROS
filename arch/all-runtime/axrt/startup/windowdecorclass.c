@@ -11,6 +11,7 @@
 #include <intuition/extensions.h>
 #include <intuition/gadgetclass.h>
 #include <graphics/rpattr.h>
+#include <graphics/utf8text.h>
 #include <proto/arossupport.h>
 #include <proto/intuition.h>
 #include <proto/utility.h>
@@ -335,8 +336,11 @@ static void DrawShapePartialTitleBar(struct WindowData *wd, struct NewLUT8Image 
  
     if (hastitle)
     {
+        struct RastPort measure = *rp;
         titlelen = strlen(window->Title);
-        textlen = TextFit(rp, window->Title, titlelen, &te, NULL, 1, window->Width-defwidth, window->BorderTop - 2);
+        if (UTF8Multibyte(window->Title, titlelen))
+            measure.Flags |= RPF_UTF8;
+        textlen = TextFit(&measure, window->Title, titlelen, &te, NULL, 1, window->Width-defwidth, window->BorderTop - 2);
         if (textlen)
         {
             textpixellen = te.te_Extent.MaxX - te.te_Extent.MinX + 1;
@@ -515,6 +519,8 @@ static VOID DrawPartialTitleBar(struct WindowData *wd, struct windecor_data *dat
     if (hastitle)
     {
         titlelen = strlen(window->Title);
+        if (UTF8Multibyte(window->Title, titlelen))
+            rp->Flags |= RPF_UTF8;
         textlen = TextFit(rp, window->Title, titlelen, &te, NULL, 1, window->Width-defwidth, window->BorderTop - 2);
         if (textlen)
         {

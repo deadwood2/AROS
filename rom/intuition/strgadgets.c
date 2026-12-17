@@ -6,6 +6,7 @@
 #include <proto/exec.h>
 #include <proto/intuition.h>
 #include <proto/graphics.h>
+#include <graphics/utf8text.h>
 #include <proto/utility.h>
 #include <proto/keymap.h>
 #include <intuition/screens.h>
@@ -203,22 +204,25 @@ void UpdateDisp(struct Gadget       *gad,
     else /* Cursor equal to the right of disppos [ 2) or 3) ] */
     {
         UWORD strsize;
+        WORD end = strinfo->BufferPos + 1;
+        if (rp->Flags & RPF_UTF8)
+        {
+            while (end < strinfo->NumChars && ((UBYTE)strinfo->Buffer[end] & 0xc0) == 0x80)
+                ++end;
+        }
 
         /* How many pixels are there from current 1st displayed to the cursor ? */
         strsize = TextLength(rp,
                              strinfo->Buffer + strinfo->DispPos,
-                             strinfo->BufferPos - strinfo->DispPos + 1);
+                             end - strinfo->DispPos);
 
         /* 2) More than fits into the gadget ? */
         if (strsize > bbox->Width)
         {
             /* Compute new DispPos such that the cursor is at the right */
-            strinfo->DispPos = strinfo->BufferPos
-                               - TextFit(rp,
-                                         &(strinfo->Buffer[strinfo->BufferPos]),
-                                         strinfo->NumChars, &te, NULL, -1,
-                                         bbox->Width, rp->Font->tf_YSize)
-                               + 1;
+            WORD count = (rp->Flags & RPF_UTF8) ? end : strinfo->NumChars;
+            strinfo->DispPos = end - TextFit(rp, strinfo->Buffer + end - 1, count, &te, NULL, -1,
+                                            bbox->Width, rp->Font->tf_YSize);
 
             D(bug("cursor right of visible area, new disppos: %d\n", strinfo->DispPos));
         }
@@ -232,6 +236,13 @@ void UpdateDisp(struct Gadget       *gad,
 
         } /* if (cursor inside or to the right of visible area )*/
 
+    }
+
+    if (rp->Flags & RPF_UTF8)
+    {
+        strinfo->DispPos = MIN(strinfo->DispPos, strinfo->BufferPos);
+        while (strinfo->DispPos > 0 && ((UBYTE)strinfo->Buffer[strinfo->DispPos] & 0xc0) == 0x80)
+            --strinfo->DispPos;
     }
 
     /* Update the DispCount */
@@ -361,7 +372,11 @@ STATIC VOID GetPensAndFont(struct Gadget *gad,
     {
         struct StringExtend *strext;
 
-        strext = ((struct StringInfo *)gad->SpecialInfo)->Extension;
+        struct StringInfo *info = (struct StringInfo *)gad->SpecialInfo;
+
+        strext = info->Extension;
+        if ((strext->InitialModes & SGM_UTF8) && UTF8Multibyte(info->Buffer, strlen(info->Buffer)))
+            rp->Flags |= RPF_UTF8;
 
         if (strext->Font)
         {
@@ -683,11 +698,16 @@ STATIC ULONG DoSGHClick(struct SGWork *sgw, struct IntuitionBase *IntuitionBase)
 
         struct TextExtent te;
         STRPTR            dispstr = strinfo->Buffer + strinfo->DispPos;
+        UWORD             oldflags = rp->Flags;
 
+        /* AxRT: measure as UTF8 text the way GetPensAndFont() draws it */
+        if ((sgw->Modes & SGM_UTF8) && UTF8Multibyte(strinfo->Buffer, strlen(strinfo->Buffer)))
+            rp->Flags |= RPF_UTF8;
         sgw->BufferPos =   strinfo->DispPos
                            + TextFit(rp, dispstr, sgw->NumChars - strinfo->DispPos,
                                      &te, NULL, 1,
                                      mousex - text_left, rp->Font->tf_YSize);
+        rp->Flags = oldflags;
         D(bug("sghclick: click inside text.\n"));
     }
     else /* Click not inside text */
@@ -734,6 +754,49 @@ VOID MoveCharsLeft(STRPTR str, UWORD first, UWORD last, UWORD steps)
 
 /*****************************************************************************************/
 
+/* AxRT: an SGM_UTF8 field that holds valid UTF-8 is drawn a character at a
+   time (GetPensAndFont()), so the cursor moves and the keys delete and insert
+   whole characters there; offsets stay byte offsets. */
+STATIC BOOL SGUtf8(struct SGWork *sgw)
+{
+    return (sgw->Modes & SGM_UTF8) && UTF8Valid(sgw->WorkBuffer, sgw->NumChars);
+}
+
+/* Bytes of the character at pos (1 outside UTF-8 mode) */
+STATIC UWORD SGCharBytes(struct SGWork *sgw, BOOL utf8, UWORD pos)
+{
+    ULONG n = utf8 ? UTF8Sequence(sgw->WorkBuffer + pos, sgw->NumChars - pos) : 1;
+
+    return n ? n : 1;
+}
+
+/* Bytes of the character before pos (1 outside UTF-8 mode) */
+STATIC UWORD SGPrevBytes(struct SGWork *sgw, BOOL utf8, UWORD pos)
+{
+    return utf8 ? pos - UTF8Previous(sgw->WorkBuffer, pos) : 1;
+}
+
+/* Font the field draws with */
+STATIC struct TextFont *SGFont(struct SGWork *sgw, struct IntuitionBase *IntuitionBase)
+{
+    struct StringInfo *strinfo = sgw->StringInfo;
+    struct Window *window = sgw->GadgetInfo->gi_Window;
+    struct TextFont *font = NULL;
+
+    if ((sgw->Gadget->Flags & GFLG_STRINGEXTEND) && strinfo->Extension->Font)
+        font = strinfo->Extension->Font;
+    else if (window)
+    {
+        struct DrawInfo *dri = GetScreenDrawInfo(window->WScreen);
+
+        font = dri->dri_Font;
+        FreeScreenDrawInfo(window->WScreen, dri);
+    }
+    return font;
+}
+
+/*****************************************************************************************/
+
 STATIC ULONG DoSGHKey(struct SGWork *sgw, struct IntuitionBase *IntuitionBase)
 {
 
@@ -742,6 +805,7 @@ STATIC ULONG DoSGHKey(struct SGWork *sgw, struct IntuitionBase *IntuitionBase)
     struct StringInfo   *strinfo;
     UBYTE                letter;
     ULONG                qual;
+    BOOL                 utf8 = SGUtf8(sgw);
 
     EnterFunc(bug("DoSGHKey(sgw=%p)\n", sgw));
 
@@ -771,7 +835,7 @@ STATIC ULONG DoSGHKey(struct SGWork *sgw, struct IntuitionBase *IntuitionBase)
             if (sgw->BufferPos > 0)
             {
                 sgw->EditOp = EO_MOVECURSOR;
-                sgw->BufferPos --;
+                sgw->BufferPos -= SGPrevBytes(sgw, utf8, sgw->BufferPos);
             }
         }
         else if ((letter == CURSORRIGHT) && (!(qual & SHIFT)))
@@ -781,7 +845,7 @@ STATIC ULONG DoSGHKey(struct SGWork *sgw, struct IntuitionBase *IntuitionBase)
             if (sgw->BufferPos < sgw->NumChars)
             {
                 sgw->EditOp = EO_MOVECURSOR;
-                sgw->BufferPos ++;
+                sgw->BufferPos += SGCharBytes(sgw, utf8, sgw->BufferPos);
 
             }
         }
@@ -891,7 +955,7 @@ STATIC ULONG DoSGHKey(struct SGWork *sgw, struct IntuitionBase *IntuitionBase)
                     D(bug("sghkey: CTRL-B\n"));
                     if (sgw->BufferPos > 0)
                     {
-                        sgw->BufferPos--;
+                        sgw->BufferPos -= SGPrevBytes(sgw, utf8, sgw->BufferPos);
                         sgw->EditOp = EO_MOVECURSOR;
                     }
                 }
@@ -902,8 +966,10 @@ STATIC ULONG DoSGHKey(struct SGWork *sgw, struct IntuitionBase *IntuitionBase)
                         D(bug("sghkey: CTRL-D\n"));
                         if (sgw->BufferPos != sgw->NumChars)
                         {
-                            MoveCharsLeft(sgw->WorkBuffer, sgw->BufferPos + 1, sgw->NumChars - 1, 1);
-                            sgw->NumChars --;
+                            UWORD steps = SGCharBytes(sgw, utf8, sgw->BufferPos);
+
+                            MoveCharsLeft(sgw->WorkBuffer, sgw->BufferPos + steps, sgw->NumChars - 1, steps);
+                            sgw->NumChars -= steps;
                             sgw->EditOp = EO_DELFORWARD;
                         }
                     }
@@ -925,7 +991,7 @@ STATIC ULONG DoSGHKey(struct SGWork *sgw, struct IntuitionBase *IntuitionBase)
                                 D(bug("sghkey: CTRL-F\n"));
                                 if (sgw->BufferPos != sgw->NumChars)
                                 {
-                                    sgw->BufferPos++;
+                                    sgw->BufferPos += SGCharBytes(sgw, utf8, sgw->BufferPos);
                                     sgw->EditOp = EO_MOVECURSOR;
                                 }
                             }
@@ -941,7 +1007,7 @@ STATIC ULONG DoSGHKey(struct SGWork *sgw, struct IntuitionBase *IntuitionBase)
                                         D(bug("sghkey: SGM_FIXEDFIELD\n"));
                                         if (sgw->BufferPos > 0)
                                         {
-                                            sgw->BufferPos--;
+                                            sgw->BufferPos -= SGPrevBytes(sgw, utf8, sgw->BufferPos);
                                             sgw->EditOp = EO_MOVECURSOR;
                                         }
                                     }
@@ -950,12 +1016,13 @@ STATIC ULONG DoSGHKey(struct SGWork *sgw, struct IntuitionBase *IntuitionBase)
                                         if (sgw->BufferPos > 0)
                                         {
                                             int len;
+                                            UWORD steps = SGPrevBytes(sgw, utf8, sgw->BufferPos);
                                             len = sgw->NumChars - sgw->BufferPos;
-                                            memmove(&sgw->WorkBuffer[sgw->BufferPos-1],&sgw->WorkBuffer[sgw->BufferPos],len);
+                                            memmove(&sgw->WorkBuffer[sgw->BufferPos-steps],&sgw->WorkBuffer[sgw->BufferPos],len);
 
-                                            sgw->BufferPos--;
+                                            sgw->BufferPos -= steps;
                                             sgw->WorkBuffer[sgw->BufferPos + len] = 0;
-                                            sgw->NumChars--;
+                                            sgw->NumChars -= steps;
                                             sgw->EditOp = EO_DELBACKWARD;
                                         }
                                     }
@@ -1095,9 +1162,9 @@ STATIC ULONG DoSGHKey(struct SGWork *sgw, struct IntuitionBase *IntuitionBase)
                     }
                     else
                     {
-                        sgw->NumChars --;
-                        sgw->BufferPos --;
-                        steps = 1;
+                        steps = SGPrevBytes(sgw, utf8, sgw->BufferPos);
+                        sgw->NumChars -= steps;
+                        sgw->BufferPos -= steps;
                     }
                     MoveCharsLeft(sgw->WorkBuffer, first, last, steps);
                     sgw->EditOp = EO_DELBACKWARD;
@@ -1115,8 +1182,10 @@ STATIC ULONG DoSGHKey(struct SGWork *sgw, struct IntuitionBase *IntuitionBase)
                     }
                     else
                     {
-                        MoveCharsLeft(sgw->WorkBuffer, sgw->BufferPos + 1, sgw->NumChars - 1, 1);
-                        sgw->NumChars --;
+                        UWORD steps = SGCharBytes(sgw, utf8, sgw->BufferPos);
+
+                        MoveCharsLeft(sgw->WorkBuffer, sgw->BufferPos + steps, sgw->NumChars - 1, steps);
+                        sgw->NumChars -= steps;
                     }
                     sgw->EditOp = EO_DELFORWARD;
                 }
@@ -1165,7 +1234,36 @@ STATIC ULONG DoSGHKey(struct SGWork *sgw, struct IntuitionBase *IntuitionBase)
                     }
                 } /* if (integer or string gadget) */
 
-                if (sgw->EditOp != EO_BADFORMAT)
+                if (sgw->EditOp != EO_BADFORMAT && utf8 && letter >= 0x80)
+                {
+                    /* AxRT: the character of the field's font, as UTF-8 */
+                    char seq[3];
+                    UWORD n = UTF8FromNative(SGFont(sgw, IntuitionBase), letter, seq);
+                    UWORD old = 0, i;
+
+                    if ((sgw->Modes & SGM_REPLACE) && sgw->WorkBuffer[sgw->BufferPos])
+                        old = SGCharBytes(sgw, utf8, sgw->BufferPos);
+                    if (!n)
+                        sgw->EditOp = EO_BADFORMAT;
+                    else if (sgw->NumChars - old + n > strinfo->MaxChars - 1)
+                        sgw->EditOp = EO_NOOP;
+                    else
+                    {
+                        if (old)
+                        {
+                            MoveCharsLeft(sgw->WorkBuffer, sgw->BufferPos + old, sgw->NumChars - 1, old);
+                            sgw->NumChars -= old;
+                        }
+                        for (i = sgw->NumChars; i > sgw->BufferPos; i --)
+                            sgw->WorkBuffer[i + n - 1] = sgw->WorkBuffer[i - 1];
+                        for (i = 0; i < n; i ++)
+                            sgw->WorkBuffer[sgw->BufferPos + i] = seq[i];
+                        sgw->NumChars += n;
+                        sgw->BufferPos += n;
+                        sgw->EditOp = old ? EO_REPLACECHAR : EO_INSERTCHAR;
+                    }
+                }
+                else if (sgw->EditOp != EO_BADFORMAT)
                 {
 
                     if ((sgw->Modes & SGM_REPLACE) && (sgw->WorkBuffer[sgw->BufferPos]))
@@ -1418,9 +1516,14 @@ VOID UpdateStrGadget(struct Gadget  *gad,
         {
             SetABPenDrMd(rp, pens[STRTEXTPEN], pens[CURSORPEN], JAM2);
             Move(rp, text_left, text_top);
-            Text(rp,
-                 dispstr + cursoroffset,
-                 1 );
+            if (rp->Flags & RPF_UTF8)
+            {
+                ULONG size = UTF8Sequence(dispstr + cursoroffset, strinfo->NumChars - strinfo->BufferPos);
+                if (size)
+                    Text(rp, dispstr + cursoroffset, size);
+            }
+            else
+                Text(rp, dispstr + cursoroffset, 1);
         }
         else
         {

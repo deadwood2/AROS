@@ -4,6 +4,9 @@
     Desc: Graphics function TextLength()
 */
 #include "graphics_intern.h"
+#include <graphics/utf8text.h>
+
+WORD utf8_extent(struct RastPort *, const char *, ULONG, struct TextExtent *, struct GfxBase *);
 
 #undef NUMCHARS
 #define NUMCHARS(tf) ((tf->tf_HiChar - tf->tf_LoChar) + 2)
@@ -50,6 +53,9 @@
 *****************************************************************************/
 {
     AROS_LIBFUNC_INIT
+
+    if (rp->Flags & RPF_UTF8)
+        return utf8_extent(rp, string, count, NULL, GfxBase);
 
     struct TextFont *tf = rp->Font;
     WORD strlen;

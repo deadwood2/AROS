@@ -13,6 +13,10 @@
 #include <diskfont/glyph.h>
 #include <aros/macros.h>
 #include <aros/debug.h>
+#include <graphics/utf8text.h>
+
+/* The freetype2 engine's optional 256-word mapping for single-byte glyphs. */
+#define FT_OutlineCodePage (OT_Level1 | OT_Indirect | 0x102)
 
 #include <proto/exec.h>
 #include <proto/dos.h>
@@ -491,7 +495,7 @@ static BOOL OTAG_GetAAGlyphMaps(struct GlyphEngine *ge,
 /****************************************************************************************/
 
 struct AADiskFontHeader *OTAG_AllocFontStruct(STRPTR name, UWORD numchars, LONG gfxwidth,
-                                              LONG fontheight, struct DiskfontBase *DiskfontBase)
+                                              LONG fontheight, BOOL has_codepage, struct DiskfontBase *DiskfontBase)
 {
     struct AADiskFontHeader *dfh;
     APTR                     charkern;
@@ -502,7 +506,8 @@ struct AADiskFontHeader *OTAG_AllocFontStruct(STRPTR name, UWORD numchars, LONG 
     BOOL                     ok = FALSE;
 
     dfh = prevsegment = AllocSegment(prevsegment,
-                                     sizeof(*dfh) + sizeof(struct TagItem) * 5,
+                                     sizeof(*dfh) + sizeof(struct TagItem) * 5 +
+                                         (has_codepage ? 256 * sizeof(UWORD) : 0),
                                      MEMF_ANY | MEMF_CLEAR,
                                      DiskfontBase);
 
@@ -996,10 +1001,15 @@ struct TextFont *OTAG_ReadOutlineFont(struct TTextAttr *attr, struct TTextAttr *
         return NULL;
     }
 
+    const UWORD *codepage = NULL;
+    if (strcmp(enginename, "freetype2") == 0)
+        codepage = (const UWORD *)GetTagData(FT_OutlineCodePage, 0, otag->tags);
+
     dfh = OTAG_AllocFontStruct(reqattr->tta_Name,
                                hichar - lochar + 2,
                                gfxwidth,
                                reqattr->tta_YSize,
+                               codepage != NULL,
                                DiskfontBase);
     if (!dfh)
     {
@@ -1059,8 +1069,14 @@ struct TextFont *OTAG_ReadOutlineFont(struct TTextAttr *attr, struct TTextAttr *
         tags[1].ti_Data = (xdpi << 16) | ydpi;
         tags[2].ti_Tag  = OT_DotSize;
         tags[2].ti_Data = (100 << 16) | 100;
-        tags[3].ti_Tag  = TAG_DONE;
-        tags[3].ti_Data = 0;
+        unsigned int end = 3;
+        if (codepage)
+        {
+            UWORD *copy = (UWORD *)(tags + 5);
+            CopyMem((APTR)codepage, copy, 256 * sizeof(*copy));
+            tags[end++] = (struct TagItem){TA_AxRTCodePage, (IPTR)copy};
+        }
+        tags[end] = (struct TagItem){TAG_DONE, 0};
 
         ExtendFont(&dfh->dfh_TF.ctf_TF, tags);
     }

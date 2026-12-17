@@ -28,6 +28,7 @@
 #include <proto/exec.h>
 #include <proto/intuition.h>
 #include <proto/graphics.h>
+#include <graphics/utf8text.h>
 #include <proto/utility.h>
 
 #include <proto/alib.h>
@@ -976,7 +977,11 @@ IPTR INTERNAL_WDM_DRAW_WINTITLE(Class *cl, Object *obj, struct wdpDrawWinBorder 
         tf = DRI(msg->wdp_Dri)->dri_Font;
         SetFont(rp, tf);
 
+        UWORD flags = rp->Flags;
+
         titlelen = strlen(window->Title);
+        if (UTF8Multibyte(window->Title, titlelen))
+            rp->Flags |= RPF_UTF8;
         textlen = TextFit(rp
                           , window->Title
                           , titlelen
@@ -996,6 +1001,7 @@ IPTR INTERNAL_WDM_DRAW_WINTITLE(Class *cl, Object *obj, struct wdpDrawWinBorder 
             Move(rp, left, ypad + tf->tf_Baseline + ((window->BorderTop - tf->tf_YSize) >> 1));
             Text(rp, window->Title, textlen);
         }
+        rp->Flags = flags;
     }
 
     return TRUE;

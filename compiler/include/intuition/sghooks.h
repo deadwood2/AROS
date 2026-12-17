@@ -59,6 +59,7 @@ struct SGWork
 #define SGM_FIXEDFIELD	(1L << 1)
 #define SGM_NOFILTER	(1L << 2)
 #define SGM_EXITHELP	(1L << 7)
+#define SGM_UTF8	(1L << 16) /* AxRT: display valid UTF-8 in a byte-addressed field */
 
 /* For internal use */
 #define SGM_NOCHANGE	(1L << 3)

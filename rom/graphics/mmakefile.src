@@ -1,12 +1,10 @@
 
 include $(SRCDIR)/config/aros.cfg
 
-USER_INCLUDES := -I$(SRCDIR)/rom/cgfx
+USER_INCLUDES := -I$(SRCDIR)/rom/cgfx $(shell pkg-config --cflags pangocairo)
 USER_CFLAGS :=  $(AROSROM_MODULE_CFLAGS)
-USER_CPPFLAGS := \
-               -DUSE_EXEC_DEBUG \
-	       -D__OOP_NOMETHODBASES__
-USER_LDFLAGS := -noclibs
+USER_CPPFLAGS := -DUSE_EXEC_DEBUG -D__OOP_NOMETHODBASES__
+USER_LDFLAGS := -noclibs $(shell pkg-config --libs pangocairo)
 
 FILES	  := \
 	intregions \
@@ -209,6 +207,8 @@ FUNCTIONS := \
 	xorrectregionnd \
 	xorregionregion \
 	xorregionregionnd
+
+FILES += utf8text
 
 #MM kernel-graphics-includes : \
 #MM     kernel-exec-includes \
