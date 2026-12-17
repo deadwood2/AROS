@@ -23,6 +23,19 @@
 #include <ucontext.h>
 
 /*
+ * Valgrind tells a stack switch from a large stack frame only for stacks it
+ * knows. Without this, memcheck takes the swap to the new stack for a frame
+ * popped from the old one, marks the memory in between as inaccessible and
+ * reports every access to it.
+ */
+#if defined(__has_include)
+#if __has_include(<valgrind/valgrind.h>)
+#include <valgrind/valgrind.h>
+#define AXRT_VALGRIND 1
+#endif
+#endif
+
+/*
  * FIXME: after removing the including of strings.h from aros/debug.h the
  * define SS_ONSTACK was missing. Including aros/types/stack_t.h caused
  * an error about redefinition of struct stack_t. As a workaround we create
@@ -66,6 +79,9 @@ AROS_LH3(IPTR, NewStackSwap,
     IPTR ret;
     volatile APTR splower, spupper;
     ucontext_t ucx, ucx_return;
+#ifdef AXRT_VALGRIND
+    unsigned stack_id;
+#endif
 
     D(bug("NewStackSwap(0x%p, 0x%p, 0x%p, 0x%p)\n", sss, entry, args, SysBase));
     DB2(bug("[NewStackSwap] Context size: %u\n", sizeof(ucontext_t)));
@@ -104,9 +120,17 @@ AROS_LH3(IPTR, NewStackSwap,
     me->tc_SPLower = sss->stk_Lower;
     me->tc_SPUpper = sss->stk_Upper;
 
+#ifdef AXRT_VALGRIND
+    stack_id = VALGRIND_STACK_REGISTER(sss->stk_Lower, sss->stk_Upper);
+#endif
+
     /* We Enable() in trampoline */
     swapcontext(&ucx_return, &ucx);
     AROS_HOST_BARRIER
+
+#ifdef AXRT_VALGRIND
+    VALGRIND_STACK_DEREGISTER(stack_id);
+#endif
 
     me->tc_SPLower = splower;
     me->tc_SPUpper = spupper;
