@@ -131,7 +131,7 @@ static LONG getvar_from(const char *name, const char *volume, STRPTR buffer, LON
                 {
                     int j = 0;
 
-                    while ((buffer[j] != '\n') && (j < i))
+                    while (j < i && buffer[j] != '\n')
                     {
                         j++;
                     }
@@ -233,6 +233,14 @@ static LONG getvar_from(const char *name, const char *volume, STRPTR buffer, LON
 
         /* We return the number of bytes actually read. */
         i = Read(file, buffer, size);
+        if (i < 0)
+        {
+            LONG error = IoErr();
+
+            Close(file);
+            SetIoErr(error);
+            return -1;
+        }
         Close(file);
 
         /* were we supposed to stop after the first "\n"?
@@ -242,7 +250,7 @@ static LONG getvar_from(const char *name, const char *volume, STRPTR buffer, LON
             int j = 0;
             /* lets search for the first '\n' (if any) in the
              * string and replace it by '\0'. */
-            while ((buffer[j] != '\n') && (j < i))
+            while (j < i && buffer[j] != '\n')
             {
                 j++;
             }
