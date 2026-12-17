@@ -634,7 +634,7 @@ LONG DoWrite(struct emulbase *emulbase, struct filehandle *fh, CONST_APTR buff, 
 SIPTR DoSeek(struct emulbase *emulbase, struct filehandle *fh, SIPTR offset, ULONG mode, SIPTR *err)
 {
     off_t res;
-    LONG oldpos = 0, newpos;
+    off_t oldpos = 0, newpos;   /* files over 2 GiB: no 32-bit positions */
     struct stat st;
 
     DSEEK(bug("[emul] DoSeek(%d, %d, %d)\n", (int)fh->fd, offset, mode));
