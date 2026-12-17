@@ -134,6 +134,18 @@ static int GfxOpen(struct GfxBase *LIBBASE)
     if(! LIBBASE->VBlank)
     {
         NEWLIST(&LIBBASE->TOF_WaitQ);
+#if defined(__AROSEXEC_SMP__)
+        {
+            struct ExecLockBase *ExecLockBase;
+
+            if ((ExecLockBase = OpenResource("execlock.resource")) != NULL)
+            {
+                PrivGBase(LIBBASE)->tof_Lock = AllocLock();
+                if (PrivGBase(LIBBASE)->tof_Lock)
+                    PrivGBase(LIBBASE)->tof_ExecLockBase = ExecLockBase;
+            }
+        }
+#endif
         LIBBASE->vbsrv.is_Code         = (VOID_FUNC)TOF_VBlank;
         LIBBASE->vbsrv.is_Data         = LIBBASE;
         LIBBASE->vbsrv.is_Node.ln_Name = "Graphics TOF server";
@@ -162,6 +174,7 @@ AROS_INTH1(TOF_VBlank, struct GfxBase *, GfxBase)
     struct Node *tNode;
 
     GfxBase->VBCounter++;
+    gfxTOFLock(GfxBase);
     if(!IsListEmpty(&GfxBase->TOF_WaitQ))
     {
         ForeachNode(&GfxBase->TOF_WaitQ, tNode)
@@ -169,6 +182,7 @@ AROS_INTH1(TOF_VBlank, struct GfxBase *, GfxBase)
             Signal((struct Task *)tNode->ln_Name, SIGF_SINGLE);
         }
     }
+    gfxTOFUnlock(GfxBase);
 
     return 0;
 

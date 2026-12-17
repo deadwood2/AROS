@@ -56,9 +56,13 @@
 
     Disable();
 
+    gfxTOFLock(GfxBase);
     AddTail((struct List *)&GfxBase->TOF_WaitQ, (struct Node *)&wait);
+    gfxTOFUnlock(GfxBase);
     Wait(SIGF_SINGLE);
+    gfxTOFLock(GfxBase);
     Remove((struct Node *)&wait);
+    gfxTOFUnlock(GfxBase);
 
     Enable();
 

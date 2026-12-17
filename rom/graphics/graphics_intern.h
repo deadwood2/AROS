@@ -16,6 +16,7 @@
 #define __OOP_NOATTRBASES__
 #endif
 
+#include <aros/config.h>
 #include <aros/libcall.h>
 #include <exec/execbase.h>
 #include <exec/lists.h>
@@ -218,12 +219,45 @@ struct GfxBase_intern
 
     /* baseclass for CreateObject */
     OOP_Class                   *basebm;
+
+#if defined(__AROSEXEC_SMP__)
+    APTR                        tof_ExecLockBase;
+    APTR                        tof_Lock;           /* see gfxTOFLock() */
+#endif
 };
 
 
 /* Macros */
 
 #define PrivGBase(x)   	    	((struct GfxBase_intern *)x)
+
+/*
+ * AxRT and SMP: the VBlank server (the timer thread on AxRT) walks
+ * TOF_WaitQ while tasks in WaitTOF() add and remove their nodes on other
+ * CPUs. Disable() keeps them apart only on one CPU, so both take tof_Lock.
+ */
+#if defined(__AROSEXEC_SMP__)
+#include <proto/execlock.h>
+
+static inline void gfxTOFLock(struct GfxBase *GfxBase)
+{
+    struct ExecLockBase *ExecLockBase = PrivGBase(GfxBase)->tof_ExecLockBase;
+
+    if (ExecLockBase)
+        ObtainLock(PrivGBase(GfxBase)->tof_Lock, LOCK_MODE_WRITE, 0);
+}
+
+static inline void gfxTOFUnlock(struct GfxBase *GfxBase)
+{
+    struct ExecLockBase *ExecLockBase = PrivGBase(GfxBase)->tof_ExecLockBase;
+
+    if (ExecLockBase)
+        ReleaseLock(PrivGBase(GfxBase)->tof_Lock, 0);
+}
+#else
+#define gfxTOFLock(b)   ((void)0)
+#define gfxTOFUnlock(b) ((void)0)
+#endif
 /* FIXME: Remove these #define xxxBase hacks
    Do not use this in new code !
 */
