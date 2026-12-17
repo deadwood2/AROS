@@ -54,6 +54,21 @@
         struct VSprite * AfterPathVSprite = NULL;
         int              followdrawpath;
         struct VSprite * PrevVSprite = NULL;
+        struct VSprite * vs, * next;
+
+        /* Remove Bobs before picking a DrawPath or building the new ClearPath.
+         * RemIBob() restores the image underneath and calls RemVSprite(),
+         * which repairs both paths and frees unused boundary IntVSprites.
+         */
+        for (vs = CurVSprite->NextVSprite; vs->NextVSprite; vs = next) {
+                next = vs->NextVSprite;
+                if (!(vs->Flags & VSPRITE) && vs->VSBob && (vs->VSBob->Flags & BOBSAWAY)) {
+                        RemIBob(vs->VSBob, rp, vp);
+                        vs->VSBob->Flags |= BOBNIX;
+                        vs->Flags &= ~BACKSAVED;
+                        vs->ClearPath = NULL;
+                }
+        }
 
         /*
          * CurVSprite is not a valid VSprite but the "boundary vsprite"
@@ -123,21 +138,8 @@
                         }
                         else kprintf("NOT SAVING BACKGROUND!\n");
 
-                        if (0 == (CurVSprite->Flags & VSPRITE) &&
-                            BOBSAWAY == (CurVSprite->VSBob->Flags & BOBSAWAY)) {
-                                /*
-                                 * This Bob is to be removed...
-                                 */
-                                CurVSprite->PrevVSprite->NextVSprite = CurVSprite->NextVSprite;
-                                CurVSprite->NextVSprite->PrevVSprite = CurVSprite->PrevVSprite;
-                                /*
-                                 * This does not damage the drawpath and clearpath since
-                                 * the structure is not freed.
-                                 */
-                        } else {
-                                /*
-                                 * Now draw the VSprite/Bob at its current location.
-                                 */
+                        /* Draw the VSprite or Bob at its current location. */
+                        {
                                 _ValidateIntVSprite(CurVSprite->IntVSprite,
                                                     rp,
                                                     FALSE,
@@ -195,15 +197,16 @@
                 }
         
                 /*
-                 * Am I supposed to follow the drawpath.
-                 * If yes then follow it to its end.
+                 * ClearPath is followed by _ClearBobAndFollowClearPath(), which
+                 * requires a Bob. Skip standalone VSprites in either draw order.
                  */
-         
-                if (followdrawpath) {
+                if (CurVSprite->VSBob) {
                         if (NULL != PrevVSprite)
                                 PrevVSprite->ClearPath = CurVSprite;
                         PrevVSprite = CurVSprite;
+                }
 
+                if (followdrawpath) {
                         CurVSprite = CurVSprite->IntVSprite->DrawPath;
                         if (NULL == CurVSprite) {
                                 followdrawpath = FALSE;
@@ -211,9 +214,6 @@
                                 CurVSprite = AfterPathVSprite;
                         }
                 } else {
-                        if (NULL != PrevVSprite)
-                                PrevVSprite->ClearPath = CurVSprite;
-                        PrevVSprite = CurVSprite;
                         CurVSprite = CurVSprite->NextVSprite;
                         /*
                          * Does a DrawPath start here?
