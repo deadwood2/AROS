@@ -1469,7 +1469,12 @@ STATIC ULONG FRHandleEvents(struct LayoutData *ld, struct AslBase_intern *AslBas
                                     ActivateGadget((struct Gadget *)udata->FileGad, ld->ld_Window, NULL);
                                 }
                             }
-                            GetAttr(STRINGA_TextVal, udata->FileGad, (IPTR *)&dir);
+                            /* A requester for drawers only has no file gadget;
+                               GetAttr() on it would leave dir unset */
+                            if (ifreq->ifr_Flags2 & FRF_DRAWERSONLY)
+                                dir = (UBYTE *)"";
+                            else
+                                GetAttr(STRINGA_TextVal, udata->FileGad, (IPTR *)&dir);
                             FRAddPath(dir, ld, AslBase);
                             FRSetFile(ifreq->ifr_File, ld, AslBase);
                         }
