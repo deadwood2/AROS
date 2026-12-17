@@ -13,6 +13,7 @@
 #include "exec_util.h"
 #include "semaphores.h"
 #include "exec_sanitizer.h"
+#include "etask.h"
 
 #include <pthread.h>
 pthread_mutex_t semmutex = PTHREAD_MUTEX_INITIALIZER;
@@ -154,6 +155,8 @@ void InternalObtainSemaphore(struct SignalSemaphore *sigSem, struct Task *owner,
          */
         __sem_global_unlock();
         axrt_san_sem_pre_lock(sigSem, shared, FALSE);
+        /* AxRT: what the start watchdog reports (exec_watchdog.c) */
+        __atomic_store_n(&GetIntETask(ThisTask)->iet_WaitSem, sigSem, __ATOMIC_RELAXED);
         for (;;)
         {
             BOOL granted;
@@ -165,6 +168,7 @@ void InternalObtainSemaphore(struct SignalSemaphore *sigSem, struct Task *owner,
             if (granted)
                 break;
         }
+        __atomic_store_n(&GetIntETask(ThisTask)->iet_WaitSem, NULL, __ATOMIC_RELAXED);
         axrt_san_sem_post_lock(sigSem, shared, FALSE, FALSE, TRUE);
         return;
     }

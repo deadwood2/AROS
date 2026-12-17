@@ -9,6 +9,7 @@
 
 #include "exec_debug.h"
 #include "exec_intern.h"
+#include "exec_util.h"
 
 /*****************************************************************************
 
@@ -92,7 +93,10 @@
             {
                 DINITCODE("calling InitResident (%ld %02lx \"%s\")",
                     res->rt_Pri, res->rt_Flags, res->rt_Name);
+                /* AxRT: the start watchdog names the module it waits for */
+                Exec_WatchdogResident(res);
                 InitResident(res, BNULL);
+                Exec_WatchdogResident(NULL);
             }
                 D(else bug("NOT calling InitResident (%d %02x \"%s\")\n",
                     res->rt_Pri, res->rt_Flags, res->rt_Name));

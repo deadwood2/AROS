@@ -156,6 +156,30 @@ LONG __axrt_forbid_suspend(void);
 void __axrt_forbid_resume(LONG nest);
 LONG __axrt_forbid_level(void);
 
+/* AxRT: the start watchdog of libaxrt (rt_startup.c), exec_watchdog.c. A
+   task as the report names it: name and Linux thread id copied while the
+   task cannot go away. */
+struct Resident;
+struct AxrtTaskId
+{
+    APTR task;
+    LONG tid;               /* 0: not known */
+    char name[40];
+};
+#define AXRT_FORBID_WAITERS 16
+struct AxrtForbidState
+{
+    BOOL held;
+    struct AxrtTaskId holder;   /* task and tid only, see __axrt_forbid_state() */
+    APTR caller, caller_up; /* the outermost Forbid() of the holder */
+    ULONG waiters;          /* tasks queued for the lock, the first ones below */
+    struct AxrtTaskId waiter[AXRT_FORBID_WAITERS];
+};
+void Exec_WatchdogResident(struct Resident *res);
+void Exec_WatchdogTaskId(struct AxrtTaskId *id, struct Task *task, LONG tid);
+BOOL Exec_SpinTryRead(spinlock_t *lock);
+BOOL __axrt_forbid_state(struct AxrtForbidState *st);
+
 LONG AllocTaskSignal(struct Task *ThisTask, LONG signalNum, struct ExecBase *SysBase);
 
 static inline void InitMsgPort(struct MsgPort *ret)

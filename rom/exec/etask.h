@@ -72,6 +72,7 @@ struct IntETask
     BOOL                iet_Running;            /* tc_Node is on TaskRunning (see Exec_RunningAdd) */
     LONG                iet_Tid;                /* Linux thread id, 0 until the thread runs */
     ULONG               iet_SignalPins;         /* senders still signalling it, see Exec_PinTask() */
+    struct SignalSemaphore *iet_WaitSem;        /* semaphore it waits for, for the start watchdog */
 };
 
 #define GetIntETask(task)   ((struct IntETask *)GetETask(task))

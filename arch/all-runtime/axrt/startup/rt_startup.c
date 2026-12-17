@@ -22,6 +22,7 @@
 
 #include "rt_version.h"
 #include "rt_startup.h"
+#include "rt_watchdog.h"
 #include "shimsinit.h"
 #include "shimsbase.h"
 
@@ -155,12 +156,17 @@ static struct ExecBase * EarlyExecInit()
     if (root) strncat(path, root, strlen(root));
     strncat(path, Kickstart[0], strlen(Kickstart[0]));
 
+    rt_watchdog_module(Kickstart[0]);
     struct Resident *Exec_resident = LoadResident(path);
+    rt_watchdog_module(NULL);
 
-    return AROS_UFC3(struct ExecBase *, Exec_resident->rt_Init,
+    struct ExecBase *sysbase = AROS_UFC3(struct ExecBase *, Exec_resident->rt_Init,
                 AROS_UFCA(struct MemHeader *, NULL, D0),
                 AROS_UFCA(struct TagItem *, NULL, A0),
                 AROS_UFCA(struct ExecBase *, NULL, A6));
+
+    rt_watchdog_exec(path, sysbase);
+    return sysbase;
 }
 
 static void InitKickstart(struct ExecBase *SysBase)
@@ -180,8 +186,10 @@ static void InitKickstart(struct ExecBase *SysBase)
         if (root) strncat(path, root, strlen(root));
         strncat(path, Kickstart[i], strlen(Kickstart[i]));
 
+        rt_watchdog_module(Kickstart[i]);
         resList[n++] = LoadResident(path);
     }
+    rt_watchdog_module(NULL);
     resList[n] = NULL;
 
     _sort(resList, n);
@@ -258,6 +266,7 @@ static VOID RunProgram(APTR sysbase, APTR _m)
     me->tc_Node.ln_Name[size] = '\0';
     // FIXME: this does not change linux-side name!!!
 
+    rt_watchdog_phase(RT_START_SETUP);
     main_IPrefs();
     main_Decoration();
 
@@ -269,6 +278,7 @@ static VOID RunProgram(APTR sysbase, APTR _m)
     if (pckgs)
         SystemTags(NULL, SYS_ScriptInput, (IPTR) pckgs, TAG_END);
 
+    rt_watchdog_phase(RT_START_DONE);
     msg->arps_ExitCode = msg->arps_RunProgramSets(msg->arps_ArgStr, msg->arps_ArgSize, SysBase);
 
     msg->arps_ProgramExited = TRUE;
@@ -278,11 +288,15 @@ __attribute__((visibility("default"))) int __kick_start(int __version, __kick_st
 {
     /* This thread is not a Process/Task. Restrictions apply. */
     pthread_t execbootstrap;
+
+    /* Reports a start that does not reach the program, rt_watchdog.c */
+    rt_watchdog_arm();
     pthread_create(&execbootstrap, NULL, &InitRuntime, NULL);
     pthread_setname_np(execbootstrap, "Exec bootstrap");
 
     pthread_join(execbootstrap, NULL);
     /* At this point Exec is up and running. DOS is waiting for booting. */
+    rt_watchdog_phase(RT_START_DOS);
 
     char _t[PATH_MAX];
     STRPTR _p = NULL;

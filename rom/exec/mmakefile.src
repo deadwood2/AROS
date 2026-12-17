@@ -42,7 +42,8 @@ INIT_FILES := exec_init prepareexecbase
 FILES	   := alertextra alert_cpu systemalert initkicktags intservers intserver_vblank \
 	      memory memory_nommu mungwall semaphores service traphandler \
 	      debug_internal \
-	      exec_flags exec_debug exec_vlog exec_util exec_locks exec_hostpri supervisoralert
+	      exec_flags exec_debug exec_vlog exec_util exec_locks exec_hostpri exec_watchdog \
+	      supervisoralert
 
 %get_archincludes modname=kernel \
     includeflag=TARGET_KERNEL_INCLUDES maindir=rom/kernel

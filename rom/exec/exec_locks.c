@@ -25,6 +25,7 @@
 #include <stdlib.h>
 #include "exec_intern.h"
 #include "exec_sanitizer.h"
+#include "exec_util.h"
 
 #undef Allocate
 #define Allocate(a, b) malloc(b)
@@ -183,6 +184,31 @@ void __spinlock_unlock(spinlock_t *lock, APTR base)
     D(bug("[Kernel] %s: lock = %08x\n", __func__, lock->lock));
 
     return;
+}
+
+/* AxRT: a read lock for the start watchdog (exec_watchdog.c), which must not
+   wait for a list that a stuck task holds: it gives up after about a million
+   tries. Release it with __spinlock_unlock(). */
+BOOL Exec_SpinTryRead(spinlock_t *lock)
+{
+    ULONG spins = 1000000;
+
+    if (__atomic_load_n(&lock->initialized, __ATOMIC_ACQUIRE) != SPINLOCK_INITIALIZED)
+        return FALSE;
+    while (!compare_and_exchange_byte((UBYTE*)&lock->block[3], 0, SPINLOCKF_UPDATING >> 24, NULL))
+    {
+        if (--spins == 0)
+            return FALSE;
+        asm volatile("pause");
+    }
+    lock->slock.readcount++;
+#if defined(AROS_NO_ATOMIC_OPERATIONS)
+    lock->slock.updating = 0;
+#else
+    __AROS_ATOMIC_AND_L(lock->lock, ~SPINLOCKF_UPDATING);
+#endif
+    axrt_san_acquire(lock);
+    return TRUE;
 }
 
 #if defined(__AROSEXEC_SMP__)
@@ -544,6 +570,9 @@ APTR ExecLock__PrepareBase(struct MemHeader *mh)
 #include <stdio.h>
 #include <time.h>
 #include <execinfo.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#include "etask.h"
 
 #define FORBID_DIAG_LEVELS 8
 
@@ -561,6 +590,15 @@ static volatile LONG forbid_diag_ms = -2;      /* -2: not read yet, -1: off */
 static volatile APTR forbid_holder_caller;
 static volatile APTR forbid_holder_caller_up;
 static volatile APTR forbid_holder_task;
+static volatile LONG forbid_holder_tid;        /* for the start watchdog */
+static __thread LONG forbid_tid;                /* Linux id of this thread, 0: not read yet */
+
+static LONG forbid_thread_id(void)
+{
+    if (!forbid_tid)
+        forbid_tid = (LONG)syscall(SYS_gettid);
+    return forbid_tid;
+}
 
 static UQUAD forbid_now_us(void)
 {
@@ -651,6 +689,8 @@ static const char *forbid_taskname(void)
 struct forbid_waiter
 {
     struct forbid_waiter *next;
+    struct Task *task;          /* for the start watchdog */
+    LONG tid;
     LONG pri;
     BOOL granted;
     pthread_cond_t cond;
@@ -684,6 +724,8 @@ static void forbid_take(APTR caller)
 
         /* Highest ln_Pri first, first come first within one priority */
         me.pri = me_task ? me_task->tc_Node.ln_Pri : 0;
+        me.task = me_task;
+        me.tid = forbid_thread_id();
         me.granted = FALSE;
         pthread_cond_init(&me.cond, NULL);
         for (pos = &forbid_waiters; *pos && (*pos)->pri >= me.pri; pos = &(*pos)->next)
@@ -732,6 +774,7 @@ static void forbid_take(APTR caller)
     forbid_holder_caller = caller;
     forbid_holder_caller_up = forbid_caller_up;
     forbid_holder_task = GET_THIS_TASK;
+    forbid_holder_tid = forbid_thread_id();
     if (ms >= 0)
         forbid_since = forbid_now_us();
 }
@@ -755,6 +798,7 @@ static void forbid_give(void)
     forbid_holder_caller = NULL;
     forbid_holder_caller_up = NULL;
     forbid_holder_task = NULL;
+    forbid_holder_tid = 0;
 
     /* Hand the lock straight to the first waiter. The signal goes out with
        forbid_qlock held: the waiter owns the node and frees it as soon as it
@@ -827,4 +871,39 @@ void __axrt_forbid_resume(LONG nest)
 LONG __axrt_forbid_level(void)
 {
     return forbid_nest;
+}
+
+/*
+ * The holder of the lock and its queue for the start watchdog
+ * (exec_watchdog.c), copied with forbid_qlock held. A waiter cannot leave
+ * forbid_take() without it, so its task stays and its name is copied. The
+ * holder may be a task in RemTask(), which frees its ETask and hands the task
+ * to the housekeeper before it gives the lock back: only its address and
+ * thread id are kept. FALSE when forbid_qlock stays busy for a second.
+ */
+BOOL __axrt_forbid_state(struct AxrtForbidState *st)
+{
+    struct timespec until;
+    struct forbid_waiter *w;
+
+    clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_sec += 1;
+    if (pthread_mutex_timedlock(&forbid_qlock, &until) != 0)
+        return FALSE;
+
+    st->held = forbid_held;
+    st->holder.task = forbid_held ? forbid_holder_task : NULL;
+    st->holder.tid = forbid_held ? forbid_holder_tid : 0;
+    st->holder.name[0] = 0;
+    st->caller = forbid_held ? forbid_holder_caller : NULL;
+    st->caller_up = forbid_held ? forbid_holder_caller_up : NULL;
+    st->waiters = 0;
+    for (w = forbid_waiters; w; w = w->next)
+    {
+        if (st->waiters < AXRT_FORBID_WAITERS)
+            Exec_WatchdogTaskId(&st->waiter[st->waiters], w->task, w->tid);
+        st->waiters++;
+    }
+    pthread_mutex_unlock(&forbid_qlock);
+    return TRUE;
 }

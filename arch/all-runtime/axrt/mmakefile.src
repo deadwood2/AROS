@@ -27,6 +27,7 @@ MODULE_FILES := \
     startup/iprefs/misc \
     startup/iprefs/vars \
     startup/rt_startup \
+    startup/rt_watchdog \
     shims/libc/fopen \
     shims/libc/libc_init \
     shims/libc/lstat \
