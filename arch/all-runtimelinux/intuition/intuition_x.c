@@ -2,6 +2,9 @@
     Copyright (C) 2022, The AROS Development Team. All rights reserved.
 */
 
+#include <stdio.h>
+#include <stdlib.h>
+
 #include <proto/exec.h>
 #include <proto/intuition.h>
 #include <proto/graphics.h>
@@ -47,6 +50,7 @@ enum
     ATOM__NET_WM_STATE_SKIP_TASKBAR,
     ATOM__NET_WM_STATE_SKIP_PAGER,
     ATOM__NET_WM_NAME,
+    ATOM__NET_WM_ICON,
     ATOM_UTF8_STRING,
 
     ATOM__MOTIF_WM_HINTS,
@@ -70,6 +74,8 @@ enum
 #define likely(x)           __builtin_expect(!!(x), 1)
 
 static Atom atoms[ATOM_LAST];
+static unsigned long *application_icon;
+static int application_icon_length;
 static Display *sendeventxd;
 
 /* glibc: base name of the program's executable */
@@ -338,6 +344,54 @@ static struct Layer *axrt_WhichLayer(struct Layer_Info *li, LONG x, LONG y, stru
     return ((struct Layer *(*)(struct Layer_Info *, LONG, LONG, struct Library *))old_WhichLayer)(li, x, y, LayersBase);
 }
 
+static unsigned long iconword(const unsigned char *bytes)
+{
+    return (unsigned long)bytes[0] | (unsigned long)bytes[1] << 8 |
+           (unsigned long)bytes[2] << 16 | (unsigned long)bytes[3] << 24;
+}
+
+/* AXRT_WINDOW_ICON names a file of little-endian EWMH CARDINALs: one
+   width, height and a row-major array of ARGB pixels. Xlib needs one
+   unsigned long for each 32-bit property value, including on LP64. */
+static void loadapplicationicon(void)
+{
+    const char *path = getenv("AXRT_WINDOW_ICON");
+    FILE *file;
+    unsigned char dimensions[8], pixel[4];
+    unsigned int width, height;
+    unsigned long *icon;
+    int length, i;
+
+    if (!path || !(file = fopen(path, "rb")))
+        return;
+
+    if (fread(dimensions, sizeof(dimensions), 1, file) == 1)
+    {
+        width = iconword(dimensions);
+        height = iconword(dimensions + 4);
+        if (width > 0 && width <= 128 && height > 0 && height <= 128)
+        {
+            length = 2 + width * height;
+            if ((icon = malloc(length * sizeof(*icon))))
+            {
+                icon[0] = width;
+                icon[1] = height;
+                for (i = 2; i < length && fread(pixel, sizeof(pixel), 1, file) == 1; ++i)
+                    icon[i] = iconword(pixel);
+
+                if (i == length && fgetc(file) == EOF && !ferror(file))
+                {
+                    application_icon = icon;
+                    application_icon_length = length;
+                }
+                else
+                    free(icon);
+            }
+        }
+    }
+    fclose(file);
+}
+
 VOID StartupIntuitionX(struct IntuitionBase *IntuitionBase)
 {
     struct Task *x11task = NULL;
@@ -355,6 +409,8 @@ VOID StartupIntuitionX(struct IntuitionBase *IntuitionBase)
     /* Use separate Display to send events. If the same display used as one for receiving, sometimes events are not
        send immediately, even with XFlush() */
     sendeventxd = XOpenDisplay(NULL);
+
+    loadapplicationicon();
 
     /* Cache Atoms */
     Display *xd = sendeventxd;
@@ -380,6 +436,7 @@ VOID StartupIntuitionX(struct IntuitionBase *IntuitionBase)
     atoms[ATOM__NET_WM_STATE_SKIP_TASKBAR]  = XInternAtom(xd, "_NET_WM_STATE_SKIP_TASKBAR",     False);
     atoms[ATOM__NET_WM_STATE_SKIP_PAGER]    = XInternAtom(xd, "_NET_WM_STATE_SKIP_PAGER",       False);
     atoms[ATOM__NET_WM_NAME]                = XInternAtom(xd, "_NET_WM_NAME",                   False);
+    atoms[ATOM__NET_WM_ICON]                = XInternAtom(xd, "_NET_WM_ICON",                   False);
     atoms[ATOM_UTF8_STRING]                 = XInternAtom(xd, "UTF8_STRING",                    False);
 
     atoms[ATOM__MOTIF_WM_HINTS]             = XInternAtom(xd, "_MOTIF_WM_HINTS",                False);
@@ -907,6 +964,9 @@ VOID OpenXWindow(struct Window *win, struct Gadget *gadgets, struct BitMap **win
         XChangeWindowAttributes(xd, xw, CWBitGravity, &attr);
     }
     storewindowtitle(xd, xw, win->Title);
+    if (application_icon)
+        XChangeProperty(xd, xw, atoms[ATOM__NET_WM_ICON], XA_CARDINAL, 32, PropModeReplace,
+                        (unsigned char *)application_icon, application_icon_length);
 
     XSelectInput(xd, xw, ButtonPressMask | ButtonReleaseMask | ExposureMask | PointerMotionMask | StructureNotifyMask
             | KeyPressMask | KeyReleaseMask | FocusChangeMask);
