@@ -55,8 +55,10 @@
 
     /* Query the hardware */
     EClockUpdate(GetTimerBase(TimerBase));
+    TimerTimeLock(GetTimerBase(TimerBase), SPINLOCK_MODE_READ);
     dest->tv_secs  = GetTimerBase(TimerBase)->tb_CurrentTime.tv_secs;
     dest->tv_micro = GetTimerBase(TimerBase)->tb_CurrentTime.tv_micro;
+    TimerTimeUnlock(GetTimerBase(TimerBase));
 
     Enable();
 

@@ -64,9 +64,11 @@ static void TimerTick(struct TimerBase *TimerBase, struct ExecBase *SysBase)
     struct ExecLockBase *ExecLockBase = TimerBase->tb_ExecLockBase;
 #endif
     /* Increment EClock value and process microhz requests */
+    TimerTimeLock(TimerBase, SPINLOCK_MODE_WRITE);
     ADDTIME(&TimerBase->tb_CurrentTime, &TimerBase->tb_Platform.tb_VBlankTime);
     ADDTIME(&TimerBase->tb_Elapsed, &TimerBase->tb_Platform.tb_VBlankTime);
     TimerBase->tb_ticks_total++;
+    TimerTimeUnlock(TimerBase);
 
     handleMicroHZ(TimerBase, SysBase);
 

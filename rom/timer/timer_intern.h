@@ -85,6 +85,36 @@ void TimerProcessVBlank(struct TimerBase *TimerBase, struct ExecBase *SysBase, B
 void EClockUpdate(struct TimerBase *TimerBase);
 void EClockSet(struct TimerBase *TimerBase);
 
+/*
+ * AxRT: tb_CurrentTime and tb_Elapsed change in the tick thread while other
+ * threads read them; Disable() does not keep the threads apart there. They
+ * share the list lock (taken for write by the tick, for read by readers).
+ * Never held across TimerProcessMicroHZ()/TimerProcessVBlank(), which take
+ * the same lock themselves.
+ */
+#if defined(__AROSEXEC_SMP__)
+#include <proto/execlock.h>
+
+static inline void TimerTimeLock(struct TimerBase *TimerBase, ULONG mode)
+{
+    struct ExecLockBase *ExecLockBase = TimerBase->tb_ExecLockBase;
+
+    if (ExecLockBase)
+        ObtainLock(TimerBase->tb_ListLock, mode, 0);
+}
+
+static inline void TimerTimeUnlock(struct TimerBase *TimerBase)
+{
+    struct ExecLockBase *ExecLockBase = TimerBase->tb_ExecLockBase;
+
+    if (ExecLockBase)
+        ReleaseLock(TimerBase->tb_ListLock, 0);
+}
+#else
+#define TimerTimeLock(tb, mode)  ((void)0)
+#define TimerTimeUnlock(tb)      ((void)0)
+#endif
+
 /* Call exec VBlank vector, if present */
 static inline void vblank_Cause(struct ExecBase *SysBase)
 {

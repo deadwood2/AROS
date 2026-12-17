@@ -132,8 +132,10 @@ BOOL common_BeginIO(struct timerequest *timereq, struct TimerBase *TimerBase)
         Disable();
 
         /* Set current time value */
+        TimerTimeLock(TimerBase, SPINLOCK_MODE_WRITE);
         TimerBase->tb_CurrentTime.tv_secs  = timereq->tr_time.tv_secs;
         TimerBase->tb_CurrentTime.tv_micro = timereq->tr_time.tv_micro;
+        TimerTimeUnlock(TimerBase);
         /* Update hardware */
         EClockSet(TimerBase);
 
@@ -150,18 +152,17 @@ BOOL common_BeginIO(struct timerequest *timereq, struct TimerBase *TimerBase)
             /* Query the hardware first */
             EClockUpdate(TimerBase);
 
+            /* The list lock also keeps the tick from changing the time */
+            TimerTimeLock(TimerBase, SPINLOCK_MODE_WRITE);
             if (CMPTIMEXX32(&TimerBase->tb_CurrentTime, &timereq->tr_time) <= 0)
             {
+                TimerTimeUnlock(TimerBase);
                 timereq->tr_time.tv_secs = timereq->tr_time.tv_micro = 0;
                 timereq->tr_node.io_Error = 0;
                 replyit = TRUE;
             }
             else
             {
-#if defined(__AROSEXEC_SMP__)
-                struct ExecLockBase *ExecLockBase = TimerBase->tb_ExecLockBase;
-                if (ExecLockBase) ObtainLock(TimerBase->tb_ListLock, SPINLOCK_MODE_WRITE, 0);
-#endif
                 /* Ok, we add this to the list */
                 addToWaitList(&TimerBase->tb_Lists[TL_WAITVBL], timereq, SysBase);
                 timereq->tr_node.io_Flags &= ~IOF_QUICK;
@@ -174,9 +175,7 @@ BOOL common_BeginIO(struct timerequest *timereq, struct TimerBase *TimerBase)
                 if (TimerBase->tb_Lists[TL_WAITVBL].mlh_Head == (struct MinNode *)timereq)
                     addedhead = TRUE;
 
-#if defined(__AROSEXEC_SMP__)
-                if (ExecLockBase) ReleaseLock(TimerBase->tb_ListLock, 0);
-#endif
+                TimerTimeUnlock(TimerBase);
                 replyit = FALSE;
 
             }
@@ -187,15 +186,13 @@ BOOL common_BeginIO(struct timerequest *timereq, struct TimerBase *TimerBase)
         case UNIT_VBLANK:
         case UNIT_MICROHZ:
             {
-#if defined(__AROSEXEC_SMP__)
-                struct ExecLockBase *ExecLockBase = TimerBase->tb_ExecLockBase;
-#endif
-
                 Disable();
 
                 /* Query the hardware first */
                 EClockUpdate(TimerBase);
 
+                /* The list lock also keeps the tick from changing the time */
+                TimerTimeLock(TimerBase, SPINLOCK_MODE_WRITE);
 
                 /*
                  * Adjust the time request to be relative to the
@@ -203,9 +200,6 @@ BOOL common_BeginIO(struct timerequest *timereq, struct TimerBase *TimerBase)
                 */
                 ADDTIME(&timereq->tr_time, &TimerBase->tb_Elapsed);
 
-#if defined(__AROSEXEC_SMP__)
-                if (ExecLockBase) ObtainLock(TimerBase->tb_ListLock, SPINLOCK_MODE_WRITE, 0);
-#endif
                 /* Slot it into the list. Use unit number as index. */
                 addToWaitList(&TimerBase->tb_Lists[unitNum], timereq, SysBase);
                 timereq->tr_node.io_Flags &= ~IOF_QUICK;
@@ -214,9 +208,7 @@ BOOL common_BeginIO(struct timerequest *timereq, struct TimerBase *TimerBase)
                 if (TimerBase->tb_Lists[unitNum].mlh_Head == (struct MinNode *)timereq)
                     addedhead = TRUE;
 
-#if defined(__AROSEXEC_SMP__)
-                if (ExecLockBase) ReleaseLock(TimerBase->tb_ListLock, 0);
-#endif
+                TimerTimeUnlock(TimerBase);
                 Enable();
 
                 replyit = FALSE;
