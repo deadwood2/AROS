@@ -250,7 +250,6 @@ VOID StartupIntuitionX(struct IntuitionBase *IntuitionBase)
     Display *xd = sendeventxd;
 
     atoms[ATOM_WM_CHANGE_STATE]             = XInternAtom(xd, "WM_CHANGE_STATE",                True);
-    atoms[ATOM_WM_DELETE_WINDOW]            = XInternAtom(xd, "WM_DELETE_WINDOW",               True);
     atoms[ATOM_WM_STATE]                    = XInternAtom(xd, "WM_STATE",                       True);
     atoms[ATOM_WM_PROTOCOLS]                = XInternAtom(xd, "WM_PROTOCOLS",                   True);
 
@@ -258,12 +257,17 @@ VOID StartupIntuitionX(struct IntuitionBase *IntuitionBase)
     atoms[ATOM__NET_ACTIVE_WINDOW]          = XInternAtom(xd, "_NET_ACTIVE_WINDOW",             True);
     atoms[ATOM__NET_RESTACK_WINDOW]         = XInternAtom(xd, "_NET_RESTACK_WINDOW",            True);
     atoms[ATOM__NET_MOVERESIZE_WINDOW]      = XInternAtom(xd, "_NET_MOVERESIZE_WINDOW",         True);
-    atoms[ATOM__NET_WM_WINDOW_TYPE]         = XInternAtom(xd, "_NET_WM_WINDOW_TYPE",            True);
-    atoms[ATOM__NET_WM_WINDOW_TYPE_DESKTOP] = XInternAtom(xd, "_NET_WM_WINDOW_TYPE_DESKTOP",    True);
-    atoms[ATOM__NET_WM_WINDOW_TYPE_NORMAL]  = XInternAtom(xd, "_NET_WM_WINDOW_TYPE_NORMAL",     True);
-    atoms[ATOM__NET_WM_WINDOW_TYPE_DOCK]    = XInternAtom(xd, "_NET_WM_WINDOW_TYPE_DOCK",       True);
+    /* Created when missing: the X server rejects a property or a value with
+       BadAtom for an atom it does not have (a server without a window
+       manager), and a window manager started after the program still finds
+       the types and hints */
+    atoms[ATOM_WM_DELETE_WINDOW]            = XInternAtom(xd, "WM_DELETE_WINDOW",               False);
+    atoms[ATOM__NET_WM_WINDOW_TYPE]         = XInternAtom(xd, "_NET_WM_WINDOW_TYPE",            False);
+    atoms[ATOM__NET_WM_WINDOW_TYPE_DESKTOP] = XInternAtom(xd, "_NET_WM_WINDOW_TYPE_DESKTOP",    False);
+    atoms[ATOM__NET_WM_WINDOW_TYPE_NORMAL]  = XInternAtom(xd, "_NET_WM_WINDOW_TYPE_NORMAL",     False);
+    atoms[ATOM__NET_WM_WINDOW_TYPE_DOCK]    = XInternAtom(xd, "_NET_WM_WINDOW_TYPE_DOCK",       False);
 
-    atoms[ATOM__MOTIF_WM_HINTS]             = XInternAtom(xd, "_MOTIF_WM_HINTS",                True);
+    atoms[ATOM__MOTIF_WM_HINTS]             = XInternAtom(xd, "_MOTIF_WM_HINTS",                False);
 
     atoms[ATOM__IWM_SCREEN_TITLE]           = XInternAtom(xd, "_IWM_SCREEN_TITLE",              True);
 
@@ -721,6 +725,11 @@ BOOL IsXWindowMinimized(struct Window *win, struct IntuitionBase *IntuitionBase)
     Atom realType;
     int realFormat;
     unsigned long *temp;
+
+    /* Only a window manager sets WM_STATE; without the atom no window is
+       iconified, and the X server would reject the read with BadAtom */
+    if (atoms[ATOM_WM_STATE] == None)
+        return FALSE;
 
     count = 0;
     status = XGetWindowProperty(xd, xw, atoms[ATOM_WM_STATE], 0, 2, False, atoms[ATOM_WM_STATE],
