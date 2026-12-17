@@ -12,8 +12,6 @@
 #   include "renderwindowframe.h"
 #endif
 
-#include <string.h>
-
 struct SetWindowTitlesActionMsg
 {
     struct IntuiActionMsg    msg;
@@ -106,8 +104,6 @@ static VOID int_setwindowtitles(struct SetWindowTitlesActionMsg *msg,
     {
         /* FIXME: Should we be strdup()ing this? */
         window->Title = (UBYTE *)windowTitle;
-        if (windowTitle)
-        if (strncmp(windowTitle,IW(window)->titlebuffer,TITLEBUFFERLEN) == 0) change = FALSE;
     }
 
     if (change)
