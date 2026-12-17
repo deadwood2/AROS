@@ -8,6 +8,7 @@
 #include <proto/exec.h>
 #include "dos_intern.h"
 #include <string.h>
+#include <strings.h>
 
 /*****************************************************************************
 
@@ -53,8 +54,9 @@
     struct DevProc *olddvp, *newdvp;
     LONG status;
     struct Process *me = (struct Process *)FindTask(NULL);
-    char buf1[256], vol[32];
-    char buf2[256];
+    /* Linux accepts full path names up to 4095 bytes. A volume prefix can
+       be longer than the leading slash that it replaces. */
+    char buf1[4096 + 32], buf2[4096 + 32], vol[32];
     int len;
     BSTR bstrNewName, bstrOldName;
 
@@ -62,7 +64,9 @@
 
     len = SplitName(oldName, ':', vol, 0, sizeof(vol) - 1);
 
-    if (len > 0)
+    /* An absolute ROOT: path already names the Linux object. NameFromLock
+       goes through FileInfoBlock and can shorten a Linux component. */
+    if (len > 0 && strncasecmp(oldName, "ROOT:", 5))
     {
         /* get real name */
         BPTR lock = Lock(oldName, SHARED_LOCK);
@@ -73,7 +77,7 @@
             UnLock(lock);
         }
     }
-    else
+    else if (len <= 0)
     {
         /* convert to absolute path */
         if (NameFromLock(me->pr_CurrentDir, buf1, sizeof(buf1) - 1))
@@ -92,7 +96,7 @@
 
     len = SplitName(newName, ':', vol, 0, sizeof(vol) - 1);
 
-    if (len > 0)
+    if (len > 0 && strncasecmp(newName, "ROOT:", 5))
     {
         /* get real name of destination path */
         BPTR lock;
@@ -134,7 +138,7 @@
             UnLock(lock);
         }
     }
-    else
+    else if (len <= 0)
     {
         /* convert to absolute path */
         if (NameFromLock(me->pr_CurrentDir, buf2, sizeof(buf2) - 1))
