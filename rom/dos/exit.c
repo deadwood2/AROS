@@ -129,7 +129,18 @@ ULONG CallEntry(STRPTR argptr, ULONG argsize, LONG_FUNC entry, struct Process *m
         /* Eh, sometimes this is trampoline, sometimes real code to be executed... */
         struct FullJumpVec *fmj = (struct FullJumpVec*)entry;
         if (fmj->movabsq == 0xBB49)
+        {
             entry = (LONG_FUNC)((struct FullJumpVec*)entry)->vec;
+
+            /* AxRT: LoadSeg() of a dynamic ELF without __startup_entry (a
+               library, or a command such as C:Copy) leaves the vector NULL;
+               fail instead of jumping there */
+            if (!entry)
+            {
+                me->pr_Result2 = ERROR_OBJECT_WRONG_TYPE;
+                return RETURN_FAIL;
+            }
+        }
 
         return AROS_UFC3(ULONG, entry,
                          AROS_UFCA(STRPTR, argptr, A0),
