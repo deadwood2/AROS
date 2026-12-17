@@ -729,6 +729,16 @@ BOOL FRGetVolumes(struct LayoutData *ld, struct AslBase_intern *AslBase)
             continue;
         }
 
+        /* On Linux the list shows the places a Linux file manager shows:
+           the volumes (ROOT:, RAM Disk:), HOME: and the non-binding assigns
+           that programs make for places (DOpus5: the XDG user directories
+           and the mounted media). The assigns of the runtime (C:, LIBS:,
+           DEVS: ...) are internal names; typed, they still work. */
+        if (dlist->dol_Type != DLT_VOLUME && dlist->dol_Type != DLT_NONBINDING &&
+            !(AROS_BSTR_strlen(dlist->dol_Name) == 4 &&
+              Strnicmp((CONST_STRPTR)AROS_BSTR_ADDR(dlist->dol_Name), (CONST_STRPTR)"HOME", 4) == 0))
+            continue;
+
         if ((node = AllocPooled(ld->ld_IntReq->ir_MemPool, sizeof(struct ASLLVFileReqNode))))
         {
             if (dlist->dol_Name)
