@@ -1635,13 +1635,15 @@ static VOID int_openwindow(struct OpenWindowActionMsg *msg,
 
             AddResourceToList(w, RESOURCE_WINDOW, IntuitionBase);
 
+            /* ActivateWindow() only asks the window manager to focus the
+               window, and the frame is drawn when the focus comes (FocusIn).
+               Without a window manager, or with one that keeps the focus
+               elsewhere, it never comes: draw the frame now, as for a window
+               opened inactive */
+            RefreshWindowFrame(w);
             if (w->Flags & WFLG_ACTIVATE)
             {
                 ActivateWindow(w);
-            }
-            else
-            {
-                RefreshWindowFrame(w);
             }
 
             msg->success = TRUE;
