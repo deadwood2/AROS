@@ -511,7 +511,12 @@ LONG DoOpen(struct emulbase *emulbase, struct filehandle *fh, LONG access, LONG 
             ret = 0;
         }
         else
+        {
             ret = err_u2a(emulbase);
+            /* A directory that may not be read */
+            if (*emulbase->pdata.SysIFace->__error() == EACCES)
+                ret = ERROR_READ_PROTECTED;
+        }
     }
 
     if (S_ISLNK(st.st_mode))
