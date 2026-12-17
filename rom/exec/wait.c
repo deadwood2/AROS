@@ -94,7 +94,16 @@
         Enqueue(&SysBase->TaskWait, &thisTask->tc_Node);
         EXEC_UNLOCK_LIST(&SysBase->TaskWait);
 
-        pthread_cond_wait(&etask->iet_SignalCond, &etask->iet_SignalMutex);
+        /*
+            pthread_cond_wait() can return without a Signal(). Only Signal()
+            moves us off TaskWait (under iet_SignalMutex, which we hold
+            again here), so keep waiting while we are still TS_WAIT;
+            removing the node here would unlink it from TaskWait under the
+            TaskReady lock.
+        */
+        do
+            pthread_cond_wait(&etask->iet_SignalCond, &etask->iet_SignalMutex);
+        while (thisTask->tc_State == TS_WAIT);
 
         /* Signal moved us to TS_READY, now moving to TS_RUN */
         EXEC_LOCK_LIST_WRITE(&SysBase->TaskReady);
