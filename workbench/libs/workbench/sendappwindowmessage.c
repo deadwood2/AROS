@@ -69,89 +69,85 @@ static char *allocPath(char *str, APTR WorkbenchBase);
 {
     AROS_LIBFUNC_INIT
 
-    struct List *awl = NULL;
-
-    BOOL success = FALSE;
+    struct AppMessage *am;
+    struct WBArg *wbargs;
+    struct MsgPort *reply;
+    BOOL success = FALSE, sent = FALSE, fail = FALSE;
+    ULONG i;
 
     if (numfiles == 0) return FALSE;
 
-    LockWorkbenchShared();
-    awl = &WorkbenchBase->wb_AppWindows;
-    if (!IsListEmpty(awl))
+    am = AllocVec(sizeof (struct AppMessage), MEMF_CLEAR);
+    wbargs = AllocVec(sizeof(struct WBArg) * numfiles, MEMF_CLEAR);
+    reply = CreateMsgPort();
+    if (am && wbargs && reply)
     {
-        struct Node *succ;
-        struct Node *s = awl->lh_Head;
-        struct AppWindow *aw = NULL;
-        int    i;
-        BOOL   fail = FALSE;
-
-        struct AppMessage *am = AllocVec(sizeof (struct AppMessage), MEMF_CLEAR);
-        if (am)
+        /* Lock the parent directories before the Workbench lock: Lock() may take a while */
+        for (i = 0; i < numfiles; i++)
         {
-            while (((succ = ((struct Node*) s)->ln_Succ) != NULL) && (aw == NULL))
+            char *path = allocPath(files[i], WorkbenchBase);
+
+            wbargs[i].wa_Name = FilePart(files[i]);
+            if (path)
             {
-                if ((((struct AppWindow *) s)->aw_Window) == win)
-                {
-                    aw = (struct AppWindow *) s;
-                }
-                s =  succ;
+                wbargs[i].wa_Lock = Lock(path, SHARED_LOCK);
+                if (wbargs[i].wa_Lock == BNULL) fail = TRUE;
+                FreeVec(path);
             }
-            if (aw)
+            else
+                fail = TRUE;
+        }
+
+        if (!fail)
+        {
+            struct Node *s;
+
+            LockWorkbenchShared();
+            for (s = WorkbenchBase->wb_AppWindows.lh_Head; s->ln_Succ; s = s->ln_Succ)
             {
-                struct WBArg *wbargs = AllocVec(sizeof(struct WBArg) * numfiles, MEMF_CLEAR);
-                if (wbargs)
-                {
-                    struct WBArg *wb = wbargs;
-                    for (i = 0; i < numfiles; i++)
-                    {
-                        wb->wa_Name = FilePart(files[i]);
-                        char *path = allocPath(files[i], WorkbenchBase);
-                        if (path)
-                        {
-                            wb->wa_Lock = Lock(path, SHARED_LOCK);
-                            if (wb->wa_Lock == 0) fail = TRUE;
-                            FreeVec(path);
-                        }
-                        wb++;
-                    }
-                    if (!fail)
-                    {
-                        struct MsgPort *port = aw->aw_MsgPort;
-                        am->am_NumArgs = numfiles;
-                        am->am_ArgList = wbargs;
-                        am->am_ID = aw->aw_ID;
-                        am->am_UserData = aw->aw_UserData;
-                        am->am_Type = AMTYPE_APPWINDOW;
-                        am->am_Version = AM_VERSION;
-                        am->am_Class = class;
-                        am->am_MouseX = mousex;
-                        am->am_MouseY = mousey;
-                        am->am_Seconds = seconds;
-                        am->am_Micros = micros;
-                        struct MsgPort *reply = CreateMsgPort();
-                        if (reply)
-                        {
-                            am->am_Message.mn_ReplyPort = reply;
-                            PutMsg(port, (struct Message *) am);
-                            WaitPort(reply);
-                            GetMsg(reply);
-                            DeleteMsgPort(reply);
-                            success = TRUE;
-                        }
-                    }
-                    wb = wbargs;
-                    for (i = 0; i < numfiles; i++)
-                    {
-                        if (wb->wa_Lock) UnLock(wb->wa_Lock);
-                        wb++;
-                    }
-                    FreeVec(wbargs);
-                }
+                struct AppWindow *aw = (struct AppWindow *) s;
+
+                if (aw->aw_Window != win)
+                    continue;
+                am->am_NumArgs = numfiles;
+                am->am_ArgList = wbargs;
+                am->am_ID = aw->aw_ID;
+                am->am_UserData = aw->aw_UserData;
+                am->am_Type = AMTYPE_APPWINDOW;
+                am->am_Version = AM_VERSION;
+                am->am_Class = class;
+                am->am_MouseX = mousex;
+                am->am_MouseY = mousey;
+                am->am_Seconds = seconds;
+                am->am_Micros = micros;
+                am->am_Message.mn_ReplyPort = reply;
+                PutMsg(aw->aw_MsgPort, (struct Message *) am);
+                sent = TRUE;
+                break;
             }
-            FreeVec(am);
+            UnlockWorkbench();
+
+            /*
+             * Wait for the reply without the lock: the application may
+             * remove its AppWindow (which needs the lock) before it answers.
+             */
+            if (sent)
+            {
+                WaitPort(reply);
+                GetMsg(reply);
+                success = TRUE;
+            }
+        }
+
+        for (i = 0; i < numfiles; i++)
+        {
+            if (wbargs[i].wa_Lock) UnLock(wbargs[i].wa_Lock);
         }
     }
-    UnlockWorkbench();
+    if (reply)
+        DeleteMsgPort(reply);
+    FreeVec(wbargs);
+    FreeVec(am);
 
     return success;
 
