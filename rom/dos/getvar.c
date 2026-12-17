@@ -14,6 +14,9 @@
 
 static LONG getvar_from(const char *name, const char *volume, STRPTR buffer, LONG size, LONG flags, struct DosLibrary *DOSBase);
 
+/* getvar_from(): the variable exists but could not be read; IoErr() tells why */
+#define GETVAR_READ_ERROR (-2)
+
 /*****************************************************************************
 
     NAME */
@@ -180,11 +183,18 @@ static LONG getvar_from(const char *name, const char *volume, STRPTR buffer, LON
             if (ret >= 0)
                 return ret;
 
+            /* A variable that could not be read is not taken from ENVARC:
+               instead: that copy may be old, and IoErr() has the error */
+            if (ret == GETVAR_READ_ERROR)
+                return -1;
+
             /* If not found in ENV:, look in ENVARC: */
             ret = getvar_from(name, "ENVARC:", buffer, size, flags, DOSBase);
 
             if (ret >= 0)
                 return ret;
+            if (ret == GETVAR_READ_ERROR)
+                return -1;
 
         } /* ! local file only */
     } /* name and buffer */
@@ -232,7 +242,7 @@ static LONG getvar_from(const char *name, const char *volume, STRPTR buffer, LON
 
             Close(file);
             SetIoErr(error);
-            return -1;
+            return GETVAR_READ_ERROR;
         }
 
         /* We return the number of bytes actually read. */
@@ -243,7 +253,7 @@ static LONG getvar_from(const char *name, const char *volume, STRPTR buffer, LON
 
             Close(file);
             SetIoErr(error);
-            return -1;
+            return GETVAR_READ_ERROR;
         }
         Close(file);
 
