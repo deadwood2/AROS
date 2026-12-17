@@ -120,7 +120,17 @@ static LONG makefilename(struct emulbase *emulbase, char **dest, char **part, st
         CopyMem(fh->hostname, *dest, dirlen);
         c = *dest + dirlen;
         if (flen)
-            c = append(c, filename);
+        {
+            /* The host root already supplies the slash. Keep the full
+               PATH_MAX available for an absolute Linux pathname. */
+            if (dirlen == 1 && fh->hostname[0] == '/' && filename[0] != '/')
+            {
+                CopyMem(filename, c, flen);
+                c += flen;
+            }
+            else
+                c = append(c, filename);
+        }
         *c = 0;
 
         c = *dest + (fh->name - fh->hostname);
