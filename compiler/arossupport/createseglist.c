@@ -55,12 +55,18 @@ struct phony_segment
     struct phony_segment *segtmp;
     struct FullJumpVec *Code;   /* Code to jump to the offset */
 
-    segtmp = AllocMem(sizeof(*segtmp) + sizeof(*Code), MEMF_ANY);
+    /*
+     * One ULONG more after the code: UnLoadSeg() reads the ULONG that follows
+     * the jump of every segment to spot a loaded shared object, and here it
+     * has to be zero.
+     */
+    segtmp = AllocMem(sizeof(*segtmp) + sizeof(*Code) + sizeof(ULONG), MEMF_ANY);
     if (!segtmp)
         return BNULL;
 
     Code = (struct FullJumpVec *)((IPTR)segtmp + sizeof(*segtmp));
-    segtmp->Size = sizeof(*segtmp) + sizeof(*Code);
+    segtmp->Size = sizeof(*segtmp) + sizeof(*Code) + sizeof(ULONG);
+    *(ULONG *)((IPTR)Code + sizeof(*Code)) = 0;
     segtmp->Next = (BPTR)0;
     __AROS_SET_FULLJMP(Code, function);
 
