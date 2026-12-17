@@ -1928,6 +1928,26 @@ IPTR MonitorClass__MM_SetPointerShape(Class *cl, Object *obj, struct msSetPointe
 
     DEBUG_POINTER(bug("[Monitor] %s: Display SpriteType = %08x\n", __func__, data->SpriteType);)
 
+    /* AxRT: over the windows of a runtime program the pointer looks as over
+       the rest of the desktop, so the default and the busy pointer of
+       Intuition become the cursors of the host; pointers of programs stay
+       pictures */
+    {
+        struct SharedPointer *def = NULL, *busy = NULL;
+        Object *obj;
+
+        if ((obj = GetPrivIBase(IntuitionBase)->DefaultPointer))
+            GetAttr(POINTERA_SharedPointer, obj, (IPTR *)&def);
+        if ((obj = GetPrivIBase(IntuitionBase)->BusyPointer))
+            GetAttr(POINTERA_SharedPointer, obj, (IPTR *)&busy);
+        if (msg->pointer == def || msg->pointer == busy)
+        {
+            res = HIDD_Gfx_SetCursorShape(data->handle->gfxhidd, NULL,
+                (msg->pointer == def) ? vHidd_Gfx_HostCursor_Default : vHidd_Gfx_HostCursor_Busy, 0);
+            goto shown;
+        }
+    }
+
     bm = msg->pointer->sprite->es_BitMap;
     if (!IS_HIDD_BM(bm))
     {
@@ -1946,6 +1966,7 @@ IPTR MonitorClass__MM_SetPointerShape(Class *cl, Object *obj, struct msSetPointe
     }
 
     res = HIDD_Gfx_SetCursorShape(data->handle->gfxhidd, HIDD_BM_OBJ(bm), msg->pointer->xoffset, msg->pointer->yoffset);
+shown:
     DEBUG_POINTER(bug("[Monitor] %s: SetCursorShape() returned %d\n", __func__, res));
     if (res) {
         struct SharedPointer *old;

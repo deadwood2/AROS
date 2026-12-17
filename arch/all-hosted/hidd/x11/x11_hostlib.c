@@ -129,7 +129,8 @@ static const char *x11_func_names[] = {
     "XGetModifierMapping",
     "XFreeModifiermap",
     "XKeysymToKeycode",
-    "XQueryKeymap"
+    "XQueryKeymap",
+    "XFreeCursor"
 #if DEBUG_X11_SYNCHRON
     , "XSynchronize"
 #endif
@@ -137,9 +138,9 @@ static const char *x11_func_names[] = {
 };
 
 #if DEBUG_X11_SYNCHRON
-#define X11_NUM_FUNCS (92)
+#define X11_NUM_FUNCS (93)
 #else
-#define X11_NUM_FUNCS (91)
+#define X11_NUM_FUNCS (92)
 #endif
 
 

@@ -108,6 +108,7 @@ struct x11_func {
     int (*XFreeModifiermap) ( XModifierKeymap* );
     KeyCode (*XKeysymToKeycode) ( Display* , KeySym );
     int (*XQueryKeymap) ( Display* , char [32] );
+    int (*XFreeCursor) ( Display* , Cursor );
 #if DEBUG_X11_SYNCHRON
     void (*XSynchronize)(Display *, Bool );
 #endif

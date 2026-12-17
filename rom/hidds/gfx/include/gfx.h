@@ -34,6 +34,12 @@ typedef OOP_Object *HIDDT_GC;
 #define vHidd_SpriteType_2Plus1      0x02 /* Color 0 transparrent, 1 undefined, 2-3 visible */
 #define vHidd_SpriteType_DirectColor 0x04 /* Hi- or truecolor image                          */
 
+/* AxRT: the pointers of Intuition itself are shown as the cursors of the host
+   desktop. SetCursorShape() with no shape asks for one of them, xoffset says
+   which (the X11 driver; Intuition sends these only to hosted displays) */
+#define vHidd_Gfx_HostCursor_Default 1    /* the normal pointer of the desktop */
+#define vHidd_Gfx_HostCursor_Busy    2    /* its busy pointer                  */
+
 #define tHidd_Gfx_BASE                  TAG_USER
 #define tHidd_Gfx_QuerModeBASE          (tHidd_Gfx_BASE + 0x1000)
 #define tHidd_Gfx_CursorBASE            (tHidd_Gfx_BASE + 0x2000)

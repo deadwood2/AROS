@@ -487,7 +487,6 @@ OOP_Object *X11Cl__Root__New(OOP_Class *cl, OOP_Object *o, struct pRoot_New *msg
 
     if (NULL != o)
     {
-        XColor           bg, fg;
         struct gfx_data *data = OOP_INST_DATA(cl, o);
 
         data->basebm = OOP_FindClass(CLID_Hidd_BitMap);
@@ -499,17 +498,9 @@ OOP_Object *X11Cl__Root__New(OOP_Class *cl, OOP_Object *o, struct pRoot_New *msg
         data->depth     = DisplayPlanes( data->display, data->screen );
         data->colmap    = DefaultColormap( data->display, data->screen );
         D(bug("[X11:Gfx] calling x11_func.XCreateFontCursor(%x), display(%x)\n", x11_func.XCreateFontCursor, data->display));
-        /* Create cursor */
-        data->cursor = XCALL(XCreateFontCursor,  data->display, XC_top_left_arrow);
-
-        fg.pixel = BlackPixel(data->display, data->screen);
-        fg.red = 0x0000; fg.green = 0x0000; fg.blue = 0x0000;
-        fg.flags = (DoRed | DoGreen | DoBlue);
-        bg.pixel = WhitePixel(data->display, data->screen);
-        bg.red = 0xFFFF; bg.green = 0xFFFF; bg.blue = 0xFFFF;
-        bg.flags = (DoRed | DoGreen | DoBlue);
-
-        XCALL(XRecolorCursor, data->display, data->cursor, &fg, &bg);
+        /* AxRT: windows show the cursor of the desktop (None: the one of
+           their parent) until Intuition sets a pointer of a program */
+        data->cursor = None;
 
         if (XSD(cl)->options & OPTION_BACKINGSTORE)
         {
@@ -748,24 +739,46 @@ BOOL X11Cl__Hidd_Gfx__SetCursorShape(OOP_Class *cl, OOP_Object *o,
     struct notify_msg nmsg;
     struct gfx_data *data = OOP_INST_DATA(cl, o);
 
-    /* Create an X11 cursor from the passed bitmap */
-    OOP_GetAttr(msg->shape, aHidd_BitMap_Width, &width);
-    OOP_GetAttr(msg->shape, aHidd_BitMap_Height, &height);
+    Cursor old_image = data->image_cursor;
 
-    LOCK_X11
+    /* AxRT: no shape asks for a cursor of the desktop (vHidd_Gfx_HostCursor_*):
+       None makes a window show the cursor of its parent, i.e. the desktop's */
+    if (!msg->shape)
+    {
+        LOCK_X11
+        if (msg->xoffset == vHidd_Gfx_HostCursor_Busy)
+        {
+            /* libX11 takes the watch of the cursor theme when there is one */
+            if (!data->busy_cursor)
+                data->busy_cursor = XCALL(XCreateFontCursor, data->display, XC_watch);
+            data->cursor = data->busy_cursor;
+        }
+        else
+            data->cursor = None;
+        data->image_cursor = None;
+        UNLOCK_X11
+    }
+    else
+    {
+        /* Create an X11 cursor from the passed bitmap */
+        OOP_GetAttr(msg->shape, aHidd_BitMap_Width, &width);
+        OOP_GetAttr(msg->shape, aHidd_BitMap_Height, &height);
 
-    image = XCCALL(XcursorImageCreate, width, height);
+        LOCK_X11
 
-    HIDD_BM_GetImage(msg->shape, (UBYTE *)image->pixels, width * 4, 0, 0,
-        width, height, vHidd_StdPixFmt_BGRA32);
+        image = XCCALL(XcursorImageCreate, width, height);
 
-    image->xhot = -msg->xoffset;
-    image->yhot = -msg->yoffset;
+        HIDD_BM_GetImage(msg->shape, (UBYTE *)image->pixels, width * 4, 0, 0,
+            width, height, vHidd_StdPixFmt_BGRA32);
 
-    data->cursor = XCCALL(XcursorImageLoadCursor, data->display, image);
-    XCCALL(XcursorImageDestroy, image);
+        image->xhot = -msg->xoffset;
+        image->yhot = -msg->yoffset;
 
-    UNLOCK_X11
+        data->cursor = data->image_cursor = XCCALL(XcursorImageLoadCursor, data->display, image);
+        XCCALL(XcursorImageDestroy, image);
+
+        UNLOCK_X11
+    }
 
     /* Tell the X11 task to change the pointer on all X windows */
     port = CreateMsgPort();
@@ -781,6 +794,15 @@ BOOL X11Cl__Hidd_Gfx__SetCursorShape(OOP_Class *cl, OOP_Object *o,
 
         X11DoNotify(XSD(cl), &nmsg);
         DeleteMsgPort(port);
+    }
+
+    /* The windows use the new cursor now; the one made before is not needed
+       (each pointer change used to leave one behind in the X server) */
+    if (success && old_image != None)
+    {
+        LOCK_X11
+        XCALL(XFreeCursor, data->display, old_image);
+        UNLOCK_X11
     }
 
     return success;

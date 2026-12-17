@@ -256,6 +256,8 @@ struct gfx_data
     int		 depth;
     Colormap	 colmap;
     Cursor	 cursor;
+    Cursor	 image_cursor;   /* AxRT: the cursor made from a pointer picture */
+    Cursor	 busy_cursor;    /* AxRT: the busy cursor of the desktop         */
 
     /* baseclass for CreateObject */
     OOP_Class *basebm;
