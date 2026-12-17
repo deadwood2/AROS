@@ -26,11 +26,21 @@ struct FromX11Msg
     LONG            TopEdge;
     LONG            Width;
     LONG            Height;
+    APTR            Data;       /* FROMX11_DROP: struct XDropFiles, the receiver frees it */
+};
+
+/* Files dropped by another X11 program, as AmigaDOS names: one AllocVec()
+   block, the names after the array */
+struct XDropFiles
+{
+    ULONG           Count;
+    char            **Files;
 };
 
 #define FROMX11_WINDOWPOSSIZE       (1)
 #define FROMX11_CLOSEWINDOW         (2)
 #define FROMX11_FOCUS               (5)
 #define FROMX11_WINDOWBITMAPRESIZED (6)
+#define FROMX11_DROP                (7) /* LeftEdge, TopEdge: root position */
 
 #endif

@@ -81,6 +81,10 @@ static VOID x11task_process_xevent(struct x11_staticdata *xsd, struct MinList *x
     KeySym ks;
     struct FromX11Msg *msg;
 
+    /* Drops from other programs (XDND) on our windows */
+    if (x11xdnd_handle_event(xsd, event))
+        return;
+
     ForeachNode(xwindowlist, node)
     {
         if (node->xwindow == event->xany.window)

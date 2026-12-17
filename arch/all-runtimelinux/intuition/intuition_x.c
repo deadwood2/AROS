@@ -6,6 +6,9 @@
 #include <proto/intuition.h>
 #include <proto/graphics.h>
 #include <proto/layers.h>
+#include <proto/dos.h>
+#include <proto/workbench.h>
+#include <dos/dostags.h>
 
 #include <intuition/intuition.h>
 
@@ -46,6 +49,8 @@ enum
 
     ATOM__IWM_SCREEN_TITLE,
 
+    ATOM_XdndAware,
+
     ATOM_LAST
 };
 
@@ -67,6 +72,70 @@ extern char *program_invocation_short_name;
 static BOOL WSL_workaround = FALSE;
 
 VOID int_activatewindowcall(struct Window *window, struct IntuitionBase *IntuitionBase);
+
+/* Files dropped by another X11 program, on their way to the window's
+   application (see HandleFromX11()) */
+struct XDropDelivery
+{
+    struct IntuitionBase *ibase;
+    struct Window        *window;
+    struct XDropFiles    *files;
+    WORD                 x, y;
+};
+
+/*
+ * Hands dropped files to the application like Workbench hands it dropped
+ * icons: an AppMessage to the window, if the window is an AppWindow.
+ * SendAppWindowMessage() waits for the application's reply, so it runs in a
+ * process of its own, not in input.device. The window is only compared with
+ * the AppWindows, so it may have closed meanwhile.
+ */
+static void XDropDeliver(void)
+{
+    struct XDropDelivery *d = FindTask(NULL)->tc_UserData;
+    struct DosLibrary *DOSBase = GetPrivIBase(d->ibase)->DOSBase;
+    struct Library *WorkbenchBase;
+    struct DateStamp ds;
+
+    if ((WorkbenchBase = OpenLibrary("workbench.library", 0)))
+    {
+        /* The time of the drop as CurrentTime() gives it (X11 headers
+           take that name for a constant) */
+        DateStamp(&ds);
+        SendAppWindowMessage(d->window, d->files->Count, d->files->Files, 0, d->x, d->y,
+                (ds.ds_Days * 1440 + ds.ds_Minute) * 60 + ds.ds_Tick / TICKS_PER_SECOND,
+                (ds.ds_Tick % TICKS_PER_SECOND) * (1000000 / TICKS_PER_SECOND));
+        CloseLibrary(WorkbenchBase);
+    }
+
+    FreeVec(d->files);
+    FreeVec(d);
+}
+
+static VOID StartDropDelivery(struct Window *win, struct FromX11Msg *msg, struct IntuitionBase *IntuitionBase)
+{
+    struct DosLibrary *DOSBase = GetPrivIBase(IntuitionBase)->DOSBase;
+    struct XDropDelivery *d;
+
+    if (!DOSBase)
+        GetPrivIBase(IntuitionBase)->DOSBase = DOSBase = (struct DosLibrary *)TaggedOpenLibrary(TAGGEDOPEN_DOS);
+
+    if (DOSBase && (d = AllocVec(sizeof(struct XDropDelivery), MEMF_ANY)))
+    {
+        d->ibase = IntuitionBase;
+        d->window = win;
+        d->files = msg->Data;
+        d->x = msg->LeftEdge - win->LeftEdge - win->WScreen->LeftEdge;
+        d->y = msg->TopEdge - win->TopEdge - win->WScreen->TopEdge;
+
+        if (CreateNewProcTags(NP_Entry, (IPTR)XDropDeliver, NP_Name, (IPTR)"Intuition drop", NP_UserData, (IPTR)d,
+                TAG_DONE))
+            return;
+        FreeVec(d);
+    }
+
+    FreeVec(msg->Data);
+}
 
 static struct Window *FindWindow(struct IntuitionBase *IntuitionBase, Window xwindow)
 {
@@ -156,6 +225,14 @@ VOID HandleFromX11(struct IntuitionBase *IntuitionBase)
                     DoMoveSizeWindow(win, win->LeftEdge, win->TopEdge, msg->Width, msg->Height, TRUE, IntuitionBase);
                 }
             }
+            break;
+        }
+        case(FROMX11_DROP):
+        {
+            if (win)
+                StartDropDelivery(win, msg, IntuitionBase);
+            else
+                FreeVec(msg->Data);
             break;
         }
         case(FROMX11_CLOSEWINDOW):
@@ -299,6 +376,8 @@ VOID StartupIntuitionX(struct IntuitionBase *IntuitionBase)
     atoms[ATOM__MOTIF_WM_HINTS]             = XInternAtom(xd, "_MOTIF_WM_HINTS",                False);
 
     atoms[ATOM__IWM_SCREEN_TITLE]           = XInternAtom(xd, "_IWM_SCREEN_TITLE",              True);
+
+    atoms[ATOM_XdndAware]                   = XInternAtom(xd, "XdndAware",                      False);
 
     if ((atoms[ATOM__NET_CLOSE_WINDOW] == None) && (atoms[ATOM__NET_MOVERESIZE_WINDOW] == None))
     {
@@ -858,6 +937,13 @@ VOID OpenXWindow(struct Window *win, struct BitMap **windowBitMap, struct Layer_
         mwmHints.flags = (1L << 1); /* DECORATIONS */
         mwmHints.decorations = 0; /* No decorations */
         XChangeProperty(xd, xw, _motif_wm_hints, _motif_wm_hints, 32, PropModeReplace, (unsigned char *) &mwmHints, 5);
+    }
+
+    /* Other X11 programs may drop files on the window (XDND version 5); the
+       x11 task takes the drop and HandleFromX11() passes the files on */
+    {
+        Atom version = 5;
+        XChangeProperty(xd, xw, atoms[ATOM_XdndAware], XA_ATOM, 32, PropModeReplace, (unsigned char *) &version, 1);
     }
 
     int_completewindowopening(xw, win->WScreen->RastPort.BitMap, win->Width, win->Height, windowBitMap, layerInfo, IntuitionBase);
