@@ -662,8 +662,11 @@ struct Gadget *HandleCustomGadgetRetVal(IPTR retval, struct GadgetInfo *gi, stru
                     (gi->gi_Window))
                 {
                     DEBUG_HANDLECUSTOMRETVAL(dprintf("HandleCustomGadgetRetVal: Send IDCMP_GADGETUP\n"));
-                    // FIXME: route iconify to minimize for now, extremly lame, works with just default decoration!!!
-                    if (((gadget->Width == 20) && (gadget->Height == 31)))
+                    // FIXME: route iconify to minimize for now, works with just default decoration!!!
+                    // Only the iconify gadget of Intuition itself (WA_ExtraGadget_Iconify, as Zune
+                    // asks for it); an iconify gadget of the program, with the same image and size,
+                    // sends IDCMP_GADGETUP like any other gadget
+                    if (gadget == SYSGAD(gi->gi_Window, ICONIFYGAD))
                         SendToWM_Minimize(gi->gi_Window, IntuitionBase);
                     else
                     ih_fire_intuimessage(gi->gi_Window,
