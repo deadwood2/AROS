@@ -122,7 +122,14 @@ static const char *x11_func_names[] = {
     "XAllocClassHint",
     "XSetClassHint",
     "XSetInputFocus",
-    "XListPixmapFormats"
+    "XListPixmapFormats",
+    "XGrabKey",
+    "XUngrabKey",
+    "XDisplayKeycodes",
+    "XGetModifierMapping",
+    "XFreeModifiermap",
+    "XKeysymToKeycode",
+    "XQueryKeymap"
 #if DEBUG_X11_SYNCHRON
     , "XSynchronize"
 #endif
@@ -130,9 +137,9 @@ static const char *x11_func_names[] = {
 };
 
 #if DEBUG_X11_SYNCHRON
-#define X11_NUM_FUNCS (85)
+#define X11_NUM_FUNCS (92)
 #else
-#define X11_NUM_FUNCS (84)
+#define X11_NUM_FUNCS (91)
 #endif
 
 

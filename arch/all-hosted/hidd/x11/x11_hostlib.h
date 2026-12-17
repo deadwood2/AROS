@@ -101,6 +101,13 @@ struct x11_func {
     int (*XSetClassHint) (Display*, Window, XClassHint* );
     int (*XSetInputFocus) ( Display* , Window , int , Time );
     XPixmapFormatValues *(*XListPixmapFormats)( Display* , int* );
+    int (*XGrabKey) ( Display* , int , unsigned int , Window , Bool , int , int );
+    int (*XUngrabKey) ( Display* , int , unsigned int , Window );
+    int (*XDisplayKeycodes) ( Display* , int* , int* );
+    XModifierKeymap *(*XGetModifierMapping) ( Display* );
+    int (*XFreeModifiermap) ( XModifierKeymap* );
+    KeyCode (*XKeysymToKeycode) ( Display* , KeySym );
+    int (*XQueryKeymap) ( Display* , char [32] );
 #if DEBUG_X11_SYNCHRON
     void (*XSynchronize)(Display *, Bool );
 #endif

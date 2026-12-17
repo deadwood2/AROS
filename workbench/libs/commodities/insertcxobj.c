@@ -84,5 +84,7 @@
     
     ReleaseSemaphore(&GPB(CxBase)->cx_SignalSemaphore);
 
+    cx_HostHotkeys(CxBase);
+
     AROS_LIBFUNC_EXIT
 } /* InsertCxObj */

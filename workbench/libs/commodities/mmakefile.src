@@ -3,7 +3,7 @@ include $(SRCDIR)/config/aros.cfg
 
 USER_LDFLAGS :=
 
-FILES := commodities_inputhandler eventfuncs
+FILES := commodities_inputhandler eventfuncs hosthotkeys
 
 FUNCS := activatecxobj \
 	 addievents \

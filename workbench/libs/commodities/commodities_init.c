@@ -83,6 +83,7 @@ BOOL InitCx(struct CommoditiesBase *CxBase)
 #endif
 
     InitSemaphore(&CxBase->cx_SignalSemaphore);
+    InitSemaphore(&CxBase->cx_HotkeySemaphore);
     NEWLIST(&CxBase->cx_BrokerList);
     NEWLIST(&CxBase->cx_MessageList);
     NEWLIST(&CxBase->cx_GeneratedInputEvents);

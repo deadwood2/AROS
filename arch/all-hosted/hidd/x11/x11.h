@@ -292,6 +292,11 @@ VOID  x11clipboard_handle_event(struct x11_staticdata *, XEvent *);
 VOID  x11xdnd_init(struct x11_staticdata *);
 BOOL  x11xdnd_handle_event(struct x11_staticdata *, XEvent *);
 
+ULONG x11hotkeys_init(struct x11_staticdata *);
+VOID  x11hotkeys_handle_signals(struct x11_staticdata *);
+VOID  x11hotkeys_mapping_changed(struct x11_staticdata *);
+BOOL  x11hotkeys_handle_event(struct x11_staticdata *, XEvent *);
+
 int X11_Init(struct x11_staticdata *xsd);
 
 #undef XSD

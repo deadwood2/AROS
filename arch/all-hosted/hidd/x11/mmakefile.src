@@ -50,6 +50,7 @@ FILES :=  \
     x11_mouseclass \
     x11_clipboard \
     x11_xdnd \
+    x11_hotkeys \
     x11_xshm \
     x11gfx_fullscreen \
     x11gfx_bitmapclass

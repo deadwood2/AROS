@@ -81,6 +81,10 @@ static VOID x11task_process_xevent(struct x11_staticdata *xsd, struct MinList *x
     KeySym ks;
     struct FromX11Msg *msg;
 
+    /* Hotkeys grabbed while another program has the focus */
+    if (x11hotkeys_handle_event(xsd, event))
+        return;
+
     /* Drops from other programs (XDND) on our windows */
     if (x11xdnd_handle_event(xsd, event))
         return;
@@ -211,6 +215,9 @@ static VOID x11task_process_xevent(struct x11_staticdata *xsd, struct MinList *x
             break;
 
         case FocusOut:
+            /* A hotkey grab moves the focus to the root for a moment only */
+            if (event->xfocus.mode == NotifyGrab || event->xfocus.mode == NotifyUngrab)
+                break;
 #if !BETTER_REPEAT_HANDLING
             LOCK_X11
             XCALL(XAutoRepeatOn, xsd->display);
@@ -224,6 +231,8 @@ static VOID x11task_process_xevent(struct x11_staticdata *xsd, struct MinList *x
             break;
 
         case FocusIn:
+            if (event->xfocus.mode == NotifyGrab || event->xfocus.mode == NotifyUngrab)
+                break;
             /* Call the user supplied callback func, if supplied */
             if (NULL != xsd->activecallback)
             {
@@ -423,7 +432,7 @@ VOID x11task_entry(struct x11task_params *xtpparam)
     ULONG notifysig;
     struct MinList nmsg_list;
     struct MinList xwindowlist;
-    ULONG hostclipboardmask;
+    ULONG hostclipboardmask, hotkeymask;
     struct KeyReleaseInfo kri;
     kri.f12_down = FALSE;
     BOOL readxevents = TRUE;
@@ -468,6 +477,7 @@ VOID x11task_entry(struct x11task_params *xtpparam)
     /* N.B : do not attempt to use xtpparam after this point! */
 
     hostclipboardmask = x11clipboard_init(xsd);
+    hotkeymask = x11hotkeys_init(xsd);
 
     for (;;)
     {
@@ -480,7 +490,7 @@ VOID x11task_entry(struct x11task_params *xtpparam)
 
         DB2(bug("[X11] %s: waiting for signals...\n", __PRETTY_FUNCTION__));
 
-        sigs = Wait(SIGBREAKF_CTRL_D | notifysig | task_SigKill| hostclipboardmask);
+        sigs = Wait(SIGBREAKF_CTRL_D | notifysig | task_SigKill| hostclipboardmask | hotkeymask);
 
         DB2(bug("[X11] %s: signal %08x received\n", __PRETTY_FUNCTION__, sigs));
 
@@ -662,6 +672,11 @@ VOID x11task_entry(struct x11task_params *xtpparam)
             x11clipboard_handle_commands(xsd);
         }
 
+        if (sigs & hotkeymask)
+        {
+            x11hotkeys_handle_signals(xsd);
+        }
+
         if (readxevents)
         {
         for (;;)
@@ -697,6 +712,7 @@ VOID x11task_entry(struct x11task_params *xtpparam)
                 LOCK_X11
                 XCALL(XRefreshKeyboardMapping, (XMappingEvent*)&event);
                 UNLOCK_X11
+                x11hotkeys_mapping_changed(xsd);
 
                 continue;
             }

@@ -126,6 +126,7 @@ struct CommoditiesBase
 						   installed? */
     struct timerequest      cx_TimerIO;	      /* For timer.device... */
     struct MsgPort          cx_TimerMP;	      /* ... communication */
+    struct SignalSemaphore  cx_HotkeySemaphore; /* cx_HostHotkeys() */
 };
 
 /* Extra prototypes */
@@ -134,6 +135,8 @@ BOOL  SetupIHandler(struct CommoditiesBase *CxBase);
 VOID  FreeCxStructure(APTR obj, int type, struct Library *CxBase);
 APTR  AllocCxStructure(LONG type, LONG objtype, struct Library *CxBase);
 ULONG CheckStatus(CxObj *broker, ULONG command, struct Library *CxBase);
+/* After a change of the broker tree: hotkeys for the host (hosthotkeys.c) */
+VOID  cx_HostHotkeys(struct Library *CxBase);
 
 
 /* Locate library bases */

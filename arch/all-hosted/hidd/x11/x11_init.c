@@ -71,9 +71,15 @@ static VOID freeclasses(struct x11_staticdata *xsd)
 
 /****************************************************************************************/
 
+int x11hotkeys_error(Display *display, XErrorEvent *ev);
+
 static int MyErrorHandler(Display * display, XErrorEvent * errevent)
 {
     char buffer[256];
+
+    /* an XGrabKey() of a hotkey that another client owns (x11_hotkeys.c) */
+    if (x11hotkeys_error(display, errevent))
+        return 0;
 
 #if USE_XSHM
     extern int xshm_major;

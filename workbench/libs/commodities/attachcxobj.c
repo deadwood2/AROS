@@ -80,6 +80,8 @@
     co->co_Flags |= COF_VALID;
     
     ReleaseSemaphore(&GPB(CxBase)->cx_SignalSemaphore);
+
+    cx_HostHotkeys(CxBase);
     
     AROS_LIBFUNC_EXIT
 } /* AttachCxObject */

@@ -91,6 +91,8 @@
         BrokerCommand(NULL, CXCMD_LIST_CHG);
     }
 
+    cx_HostHotkeys(CxBase);
+
     return temp;
 
     AROS_LIBFUNC_EXIT
