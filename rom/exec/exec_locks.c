@@ -478,6 +478,8 @@ APTR ExecLock__PrepareBase(struct MemHeader *mh)
 
     ExecLockBase->el_Node.ln_Name = "execlock.resource";
     ExecLockBase->el_Node.ln_Type = NT_RESOURCE;
+    /* Allocate() does not clear; AddResource() sorts by priority */
+    ExecLockBase->el_Node.ln_Pri = 0;
     ExecLockBase->ObtainSystemLock = ExecLock__InternObtainSystemLock;
     ExecLockBase->ReleaseSystemLock = ExecLock__InternReleaseSystemLock;
     ExecLockBase->AllocLock = ExecLock__AllocLock;
