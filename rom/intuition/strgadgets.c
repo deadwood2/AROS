@@ -951,7 +951,7 @@ STATIC ULONG DoSGHKey(struct SGWork *sgw, struct IntuitionBase *IntuitionBase)
                                         {
                                             int len;
                                             len = sgw->NumChars - sgw->BufferPos;
-                                            memcpy(&sgw->WorkBuffer[sgw->BufferPos-1],&sgw->WorkBuffer[sgw->BufferPos],len);
+                                            memmove(&sgw->WorkBuffer[sgw->BufferPos-1],&sgw->WorkBuffer[sgw->BufferPos],len);
 
                                             sgw->BufferPos--;
                                             sgw->WorkBuffer[sgw->BufferPos + len] = 0;
@@ -1001,7 +1001,7 @@ STATIC ULONG DoSGHKey(struct SGWork *sgw, struct IntuitionBase *IntuitionBase)
                                                         /*
                                                          * search space
                                                          */
-                                                        for (pos=sgw->BufferPos-1;pos >= 0;pos--)
+                                                        for (pos = sgw->BufferPos - 1; pos > 0; pos--)
                                                         {
                                                             if (sgw->WorkBuffer[pos] == ' ')
                                                             {
@@ -1009,7 +1009,7 @@ STATIC ULONG DoSGHKey(struct SGWork *sgw, struct IntuitionBase *IntuitionBase)
                                                             }
                                                         }
                                                         len = sgw->NumChars - sgw->BufferPos;
-                                                        memcpy(&sgw->WorkBuffer[pos],&sgw->WorkBuffer[sgw->BufferPos],len);
+                                                        memmove(&sgw->WorkBuffer[pos],&sgw->WorkBuffer[sgw->BufferPos],len);
 
                                                         sgw->NumChars -= sgw->BufferPos - pos;
                                                         sgw->BufferPos = pos;
@@ -1038,7 +1038,7 @@ STATIC ULONG DoSGHKey(struct SGWork *sgw, struct IntuitionBase *IntuitionBase)
                                                         {
                                                             int len;
                                                             len = sgw->NumChars - sgw->BufferPos;
-                                                            memcpy(&sgw->WorkBuffer[0],&sgw->WorkBuffer[sgw->BufferPos],len);
+                                                            memmove(&sgw->WorkBuffer[0],&sgw->WorkBuffer[sgw->BufferPos],len);
 
                                                             sgw->BufferPos = 0;
                                                             sgw->WorkBuffer[len] = 0;
