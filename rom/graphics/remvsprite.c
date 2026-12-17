@@ -83,6 +83,12 @@
         }
 
         /*
+         * AddVSprite() gave the VSprite an IntVSprite of its own, and adds a
+         * new one when the VSprite comes back
+         */
+        _DeleteIntVSprite(vs, GfxBase);
+
+        /*
          * Are only the head and the tail VSprite left?
          */
         if ((Head) && ((!Head->NextVSprite) || (NULL == Head->NextVSprite->NextVSprite))) {
