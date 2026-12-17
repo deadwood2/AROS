@@ -167,14 +167,42 @@ static struct Window *FindWindow(struct IntuitionBase *IntuitionBase, Window xwi
 
 /****************************************************************************************/
 
+/* A later FROMX11_WINDOWPOSSIZE of the same X window in the list */
+static BOOL LaterPosSize(struct List *list, Window xwindow)
+{
+    struct FromX11Msg *msg;
+
+    ForeachNode(list, msg)
+        if (msg->type == FROMX11_WINDOWPOSSIZE && msg->xwindow == xwindow)
+            return TRUE;
+    return FALSE;
+}
+
 VOID HandleFromX11(struct IntuitionBase *IntuitionBase)
 {
     struct MsgPort *port = ((struct intuixchng *)GetPrivIBase(IntuitionBase)->intuixchng)->intuition_port;
     struct FromX11Msg *msg;
+    struct List batch;
 
+    /* A window manager resizes a window up to some 25 times a second while
+       the user drags its border, and every step costs a redraw of the frame
+       here. Steps that pile up behind a busy input.device delayed the
+       window more and more, and starved the program drawing in it (all X
+       calls share one lock). Only the last position and size of a window
+       matter: take what the port holds and skip the older ones. */
+    NEWLIST(&batch);
     while ((msg = (struct FromX11Msg *)GetMsg(port)))
+        AddTail(&batch, (struct Node *)msg);
+
+    while ((msg = (struct FromX11Msg *)RemHead(&batch)))
     {
         struct Window *win = FindWindow(IntuitionBase, msg->xwindow);
+
+        if (msg->type == FROMX11_WINDOWPOSSIZE && LaterPosSize(&batch, msg->xwindow))
+        {
+            FreeMem(msg, sizeof(struct FromX11Msg));
+            continue;
+        }
 
         switch(msg->type)
         {
