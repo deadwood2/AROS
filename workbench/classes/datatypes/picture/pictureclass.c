@@ -1430,6 +1430,18 @@ IPTR DT_FrameBox(struct IClass *cl, struct Gadget *g, struct dtFrameBox *msg)
 
         RetVal = 1;
     }
+
+    /* Programs following dtpic.c fetch the size from FrameInfo alone (e.g.
+       Directory Opus Show); without FRAMEF_SPECIFY the pointer is valid */
+    if(msg->dtf_FrameInfo && !(msg->dtf_FrameFlags & FRAMEF_SPECIFY))
+    {
+        msg->dtf_FrameInfo->fri_Dimensions.Height = Height;
+        msg->dtf_FrameInfo->fri_Dimensions.Width  = Width;
+        msg->dtf_FrameInfo->fri_Dimensions.Depth  = Depth;
+        msg->dtf_FrameInfo->fri_Flags             = FIF_SCROLLABLE;
+
+        RetVal = 1;
+    }
 #else
     if(msg->dtf_FrameInfo)
     {
