@@ -400,6 +400,119 @@ static LONG create_hardlink(struct emulbase *emulbase, struct filehandle *handle
 
 /*********************************************************************************************/
 
+/*
+ * Link targets on the volume of fh: "<volume>:path" is the host directory
+ * of the volume followed by path, so that the host can follow a link an
+ * AROS program made, and AROS programs can follow a link with an absolute
+ * host target. The host directory of the volume is the part of a handle's
+ * host name before its AROS name (fh->name).
+ */
+static int volume_root_len(struct filehandle *fh)
+{
+    int len = fh->name - fh->hostname;
+
+    /* without the trailing slash, except for the host root itself */
+    if (len > 1 && fh->hostname[len - 1] == '/')
+        len--;
+    return len;
+}
+
+/* Is the first len characters of name the volume name vol (ASCII case)? */
+static BOOL same_volume(const char *vol, const char *name, int len)
+{
+    int i;
+
+    if (!vol || (int)strlen(vol) != len)
+        return FALSE;
+    for (i = 0; i < len; i++)
+    {
+        char a = name[i], b = vol[i];
+
+        if (a >= 'A' && a <= 'Z')
+            a += 'a' - 'A';
+        if (b >= 'A' && b <= 'Z')
+            b += 'a' - 'A';
+        if (a != b)
+            return FALSE;
+    }
+    return TRUE;
+}
+
+static BOOL is_volume(struct filehandle *fh, const char *name, int len)
+{
+    return same_volume(fh->volumename, name, len);
+}
+
+/* The root volume on the host's "/" (VOLNAME in new_volume()) */
+#define ROOT_VOLUME "ROOT"
+
+static LONG host_link_target(struct emulbase *emulbase, struct filehandle *fh,
+                             const char *ref, char **result)
+{
+    const char *colon = strchr(ref, ':');
+    int prefix = volume_root_len(fh);
+    char *suffix;
+    BOOL translate = FALSE;
+
+    if (colon && fh->hostname[0] == '/' && prefix > 0)
+    {
+        if (is_volume(fh, ref, colon - ref))
+            translate = TRUE;
+        else if (same_volume(ROOT_VOLUME, ref, colon - ref))
+        {
+            prefix = 1;
+            translate = TRUE;
+        }
+    }
+
+    if (!translate)
+    {
+        *result = AllocVecPooled(emulbase->mempool, strlen(ref) + 1);
+        if (!*result)
+            return ERROR_NO_FREE_STORE;
+        strcpy(*result, ref);
+        return 0;
+    }
+
+    if (fh->hostname[prefix - 1] == '/')
+        prefix--;
+    *result = AllocVecPooled(emulbase->mempool, prefix + strlen(colon + 1) + 2);
+    if (!*result)
+        return ERROR_NO_FREE_STORE;
+
+    CopyMem(fh->hostname, *result, prefix);
+    suffix = *result + prefix;
+    suffix[0] = '/';
+    strcpy(suffix + 1, colon + 1);
+
+    /* Apply AmigaDOS parent steps only within the volume. */
+    if (!shrink(suffix))
+    {
+        FreeVecPooled(emulbase->mempool, *result);
+        *result = NULL;
+        return ERROR_OBJECT_NOT_FOUND;
+    }
+    if (!*suffix)
+        strcpy(suffix, "/");
+    return 0;
+}
+
+/* On the host, repeated separators name the same directory. In AmigaDOS
+   two consecutive slashes mean a step to the parent directory. */
+static int collapse_host_slashes(char *path)
+{
+    char *src = path, *dst = path;
+
+    while (*src)
+    {
+        if (*src != '/' || dst == path || dst[-1] != '/')
+            *dst++ = *src;
+        src++;
+    }
+    *dst = 0;
+    return dst - path;
+}
+
 static LONG create_softlink(struct emulbase * emulbase,
                             struct filehandle *handle, const char *name, const char *ref)
 {
@@ -411,18 +524,17 @@ static LONG create_softlink(struct emulbase * emulbase,
     error = makefilename(emulbase, &dest, NULL, handle, name);
     if (!error)
     {
-        char *src = AllocVecPooled(emulbase->mempool, strlen(ref)+1);
-        if (src)
+        char *src;
+
+        error = host_link_target(emulbase, handle, ref, &src);
+        if (!error)
         {
-            strcpy(src, ref);
             DLINK(bug("[emul] Link host name: %s\n", dest));
             error = DoSymLink(emulbase, src, dest);
             DLINK(bug("[emul] Error: %d\n", error));
 
             FreeVecPooled(emulbase->mempool, src);
         }
-        else
-            error = ERROR_NO_FREE_STORE;
 
         FreeVecPooled(emulbase->mempool, dest);
     }
@@ -487,9 +599,60 @@ static LONG read_softlink(struct emulbase *emulbase, struct filehandle *fh, CONS
             *size = targetlen;
         else
         {
+            int rootlen = volume_root_len(fh);
+
             buffer[targetlen] = '\0';
+            if (buffer[0] == '/')
+                targetlen = collapse_host_slashes(buffer);
             DLINK(bug("read_softlink: buffer after DoReadLink %s\n", buffer));
-            if (strchr(buffer, ':') == NULL)
+
+            const char *vol = NULL, *rest = NULL;
+
+            /* An absolute host target under the host directory of the volume
+               ("/" for the root volume): "<volume>:" and the rest of it.
+               Another absolute target of a volume on a host directory of its
+               own (RAM Disk:) is on the root volume: "ROOT:" and the path. */
+            if (buffer[0] == '/' && fh->volumename && rootlen > 0 && fh->hostname[0] == '/')
+            {
+                if (rootlen == 1 || (!strncmp(buffer, fh->hostname, rootlen) &&
+                                     (buffer[rootlen] == '/' || !buffer[rootlen])))
+                {
+                    vol = fh->volumename;
+                    rest = buffer + (rootlen == 1 ? 0 : rootlen);
+                }
+                else
+                {
+                    vol = ROOT_VOLUME;
+                    rest = buffer;
+                }
+            }
+            if (vol)
+            {
+                int len;
+
+                while (*rest == '/')
+                    rest++;
+                len = strlen(vol) + 1 + strlen(rest);
+                if (len >= *size)
+                    *size = -2;
+                else
+                {
+                    char *target = AllocVecPooled(emulbase->mempool, len + 1);
+
+                    if (target)
+                    {
+                        strcpy(target, vol);
+                        strcat(target, ":");
+                        strcat(target, rest);
+                        strcpy(buffer, target);
+                        *size = len;
+                        FreeVecPooled(emulbase->mempool, target);
+                    }
+                    else
+                        ret = ERROR_NO_FREE_STORE;
+                }
+            }
+            else if (strchr(buffer, ':') == NULL)
             {
                 STRPTR source = FilePart(ln);
 
