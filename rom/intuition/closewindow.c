@@ -458,6 +458,8 @@ void intui_CloseWindow (struct Window * w,
     struct GfxBase *GfxBase = GetPrivIBase(IntuitionBase)->GfxBase;
     struct LayersBase *LayersBase = GetPrivIBase(IntuitionBase)->LayersBase;
     struct BitMap *bm = w->WLayer->rp->BitMap;
+    /* AxRT: every window has a Layer_Info of its own (OpenXWindow()) */
+    struct Layer_Info *li = w->WLayer->LayerInfo;
     KillWinSysGadgets(w, IntuitionBase);
 
     if (0 == (w->Flags & WFLG_GIMMEZEROZERO))
@@ -482,6 +484,9 @@ void intui_CloseWindow (struct Window * w,
 
     /* Freeing allocated BitMap will also close the window in x11gfx.hidd */
     FreeBitMap(bm);
+
+    /* Its layers are gone; the root layer and the rest go with it */
+    DisposeLayerInfo(li);
 
     if (IW(w)->free_pointer)
         DisposeObject(IW(w)->pointer);
