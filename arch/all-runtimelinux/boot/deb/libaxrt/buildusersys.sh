@@ -14,7 +14,7 @@ copyfromsrc ()
     srcpath="$SRCDIR/arch/all-runtimelinux/boot/deb/libaxrt/UserSYS/$1"
     dstpath="$DSTDIR/$1"
 #    echo "copy from $srcpath to $dstpath"
-    cp $srcpath $dstpath
+    cp "$srcpath" "$dstpath"
 }
 
 copyallfromsrc ()
@@ -22,7 +22,7 @@ copyallfromsrc ()
     srcpath="$SRCDIR/arch/all-runtimelinux/boot/deb/libaxrt/UserSYS/$1"
     dstpath="$DSTDIR/$1"
 #    echo "copy all from $srcpath to $dstpath"
-    cp -r $srcpath $dstpath
+    cp -r "$srcpath" "$dstpath"
 }
 
 copyfromaros ()
@@ -30,7 +30,7 @@ copyfromaros ()
     srcpath="$AROSDIR/$1"
     dstpath="$DSTDIR/$1"
 #    echo "copy from $srcpath to $dstpath"
-    cp $srcpath $dstpath
+    cp "$srcpath" "$dstpath"
 }
 
 copyallfromaros ()
@@ -38,13 +38,13 @@ copyallfromaros ()
     srcpath="$AROSDIR/$1"
     dstpath="$DSTDIR/$1"
 #    echo "copy all from $srcpath to $dstpath"
-    cp -r $srcpath $dstpath
+    cp -r "$srcpath" "$dstpath"
 }
 
 makedirdst ()
 {
     dstpath="$DSTDIR/$1"
-    mkdir -p $dstpath
+    mkdir -p "$dstpath"
 }
 
 # Empty system directories
@@ -63,7 +63,7 @@ copyfromsrc "S/User-Startup"
 makedirdst "Prefs"
 makedirdst "Prefs/Presets/Themes"
 copyallfromsrc "Prefs/Env-Archive"
-cp -r $SRCDIR/images/Themes/pixblue $DSTDIR/Prefs/Presets/Themes
+cp -r "$SRCDIR/images/Themes/pixblue" "$DSTDIR/Prefs/Presets/Themes"
 copyallfromaros "Prefs/Env-Archive/SYS/Certificates"
 
 # DataTypes
