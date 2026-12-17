@@ -1327,6 +1327,18 @@ LONG DoExamineEntry(struct emulbase *emulbase, struct filehandle *fh, char *Entr
 
 /*********************************************************************************************/
 
+/* The entry after one that is gone since the stream read it ahead */
+static struct dirent *ReadDirAfterGone(struct emulbase *emulbase, struct filehandle *fh, struct FileInfoBlock *FIB)
+{
+    struct dirent *dir;
+
+    HostLib_Lock();
+    dir = ReadDir(emulbase, fh, &FIB->fib_DiskKey);
+    HostLib_Unlock();
+
+    return dir;
+}
+
 LONG DoExamineNext(struct emulbase *emulbase, struct filehandle *fh,
                   struct FileInfoBlock *FIB)
 {
@@ -1347,9 +1359,18 @@ LONG DoExamineNext(struct emulbase *emulbase, struct filehandle *fh,
      * ExNext() stopped the previous time so we can read the next entry!
      * On Android this is handled by ReadDir() artificially tracking
      * current search position in the filehandle.
+     *
+     * Seek only when another scan of the lock moved the stream away.
+     * seekdir() drops the entries read ahead, and a file system that
+     * counts positions (CIFS, ramfs) then counts from a fresh listing:
+     * a scan that deletes the entries it gets skips one for each deleted.
      */
 #ifndef HOST_OS_android
-    emulbase->pdata.SysIFace->seekdir(fh->fd, FIB->fib_DiskKey);
+    if ((IPTR)emulbase->pdata.SysIFace->telldir(fh->fd) != FIB->fib_DiskKey)
+    {
+        AROS_HOST_BARRIER
+        emulbase->pdata.SysIFace->seekdir(fh->fd, FIB->fib_DiskKey);
+    }
     AROS_HOST_BARRIER
 #endif
 
@@ -1358,6 +1379,7 @@ LONG DoExamineNext(struct emulbase *emulbase, struct filehandle *fh,
 
     HostLib_Unlock();
 
+examine:
     if (!dir)
         return ERROR_NO_MORE_ENTRIES;
 
@@ -1372,6 +1394,12 @@ LONG DoExamineNext(struct emulbase *emulbase, struct filehandle *fh,
         if (err)
         {
             free_entry_path(emulbase, fh, fullpath);
+            /* Deleted after the read ahead, by the caller or another program */
+            if (err == ERROR_OBJECT_NOT_FOUND)
+            {
+                dir = ReadDirAfterGone(emulbase, fh, FIB);
+                goto examine;
+            }
             return err;
         }
 
@@ -1390,6 +1418,11 @@ LONG DoExamineNext(struct emulbase *emulbase, struct filehandle *fh,
     if (err)
     {
         DEXAM(bug("stat_entry() failed for %s\n", dir->d_name));
+        if (err == ERROR_OBJECT_NOT_FOUND)
+        {
+            dir = ReadDirAfterGone(emulbase, fh, FIB);
+            goto examine;
+        }
         return err;
     }
 
