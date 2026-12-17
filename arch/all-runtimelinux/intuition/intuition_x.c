@@ -678,6 +678,17 @@ VOID OpenXWindow(struct Window *win, struct BitMap **windowBitMap, struct Layer_
     xs = DefaultScreen(xd);
     xw = XCreateSimpleWindow(xd, RootWindow(xd, xs), win->LeftEdge, win->TopEdge, win->Width, win->Height, 0,
                             BlackPixel(xd, xs), WhitePixel(xd, xs));
+
+    /* While the window manager resizes the window, the server keeps its
+       pixels in place and paints only the new strip. With the default
+       ForgetGravity each step of a resize turned the whole window white
+       until Intuition drew it again. */
+    {
+        XSetWindowAttributes attr;
+
+        attr.bit_gravity = NorthWestGravity;
+        XChangeWindowAttributes(xd, xw, CWBitGravity, &attr);
+    }
     if (win->Title)
         XStoreName(xd, xw, win->Title);
 
