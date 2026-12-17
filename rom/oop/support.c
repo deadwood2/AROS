@@ -139,7 +139,8 @@ BOOL init_methodbase(CONST_STRPTR interface_id, ULONG methodbase, ULONG *methodb
         /* If not, then map it and create a new bucket in the
         ** hashtable to store it
         */
-        idb = AllocMem(sizeof (struct iid_bucket), MEMF_ANY);
+        /* Cleared: the reference count below starts from zero */
+        idb = AllocMem(sizeof (struct iid_bucket), MEMF_ANY | MEMF_CLEAR);
         if (idb)
         {
             idb->interface_id = AllocVec(strlen(interface_id) + 1, MEMF_ANY);
@@ -163,6 +164,8 @@ BOOL init_methodbase(CONST_STRPTR interface_id, ULONG methodbase, ULONG *methodb
             else
             {
                 FreeMem(idb, sizeof (struct iid_bucket));
+                /* Gone: no reference to count below */
+                idb = NULL;
             }
         }
     }
