@@ -51,6 +51,7 @@ makedirdst ()
 makedirdst "Classes"
 makedirdst "Devs"
 makedirdst "Libs"
+makedirdst "Locale"
 makedirdst "C"
 makedirdst "L"
 
