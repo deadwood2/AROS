@@ -46,18 +46,18 @@ install_missing_packages ()
         fi
     done
 
-    if [ -z $MISSING_PACKAGES ]; then
+    if [ -z "$MISSING_PACKAGES" ]; then
         printf "All required packages are installed\n"
         return
     fi
 
-    printf "Missing packages: %s\n" $MISSING_PACKAGES
+    printf "Missing packages:%s\n" "$MISSING_PACKAGES"
     printf "Installing...\n"
 
     $SUDO apt-get update
     $SUDO apt-get install -y $MISSING_PACKAGES
     local INSTALL_STATUS=$?
-    if [ $INSTALL_STATUS != 0 ]; then
+    if [ "$INSTALL_STATUS" != 0 ]; then
         printf "Package installation failed. Exiting\n"
         exit 1
     fi
