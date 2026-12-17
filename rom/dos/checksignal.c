@@ -47,20 +47,14 @@
 
     LONG rcvd;
 
-    /* Get pointer to current task structure */
-    struct Task *me = FindTask(NULL);
-
-    /* Protect the signal mask against access by other tasks. */
-    Disable();
-
-    /* Get active signals specified in mask */
-    rcvd = me->tc_SigRecvd & mask;
-
-    /* And clear them. */
-    me->tc_SigRecvd &= ~mask;
-
-    /* All done. */
-    Enable();
+    /*
+     * Get the active signals in mask and clear them. AxRT: Signal() sets
+     * bits from other threads at the same time, under the task's signal
+     * mutex; Disable() does not keep them out, and a plain read-modify-write
+     * here could drop a signal outside mask. SetSignal() does it under that
+     * mutex.
+     */
+    rcvd = SetSignal(0, mask) & mask;
 
     return rcvd;
 
