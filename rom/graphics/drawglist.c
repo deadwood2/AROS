@@ -211,8 +211,12 @@
                          * Does a DrawPath start here?
                          * If yes, then I will follow the DrawPath
                          * after I am done with this VSprite.
+                         * The tail has an IntVSprite only when AddBob() gave it
+                         * one: not in a list of VSprites alone, nor once
+                         * RemVSprite() freed it as the list became empty.
                          */
-                        if (NULL != CurVSprite->IntVSprite->DrawPath) {
+                        if (NULL != CurVSprite->IntVSprite &&
+                            NULL != CurVSprite->IntVSprite->DrawPath) {
                                 followdrawpath = TRUE;
                                 AfterPathVSprite = CurVSprite->NextVSprite;
                         }
