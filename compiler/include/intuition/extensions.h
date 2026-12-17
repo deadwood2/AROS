@@ -39,6 +39,10 @@
    windows without a title bar, ignore it. */
 #define WA_HostDecoration                       (WA_Dummy + 170)
 
+/* AxRuntime: while Intuition draws a resize outline, show its pixel size
+   in the window title. The application's title returns when the drag ends. */
+#define WA_ShowResizeSize                       (TAG_USER + 0x41585201)
+
 
 /*= WA_ExtraTitlebarGadgets ================================================*/
 /*- Flags ------------------------------------------------------------------*/

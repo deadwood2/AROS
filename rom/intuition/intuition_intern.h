@@ -287,7 +287,6 @@ void * memclr(APTR, ULONG);
 
 #define USE_NEWDISPLAYBEEP  	    	    1
 
-#define TITLEBUFFERLEN      	    	    255
 
 #define USE_IDCMPUPDATE_MESSAGECACHE	    0
 
@@ -983,7 +982,6 @@ struct IntWindow
 #ifdef DAMAGECACHE
     struct Region          *trashregion;
 #endif
-    char                    titlebuffer[TITLEBUFFERLEN+1];
 
 #if USE_IDCMPUPDATE_MESSAGECACHE
     struct IntuiMessage    *messagecache; //for idcmpupdate cache
@@ -1009,10 +1007,15 @@ struct IntWindow
     ULONG                   DecorUserBufferSize;
     IPTR                    DecorUserBuffer;
 
+    BOOL                    ShowResizeSize;
+    STRPTR                  RegularTitle;
+    UBYTE                   OutlineTitle[16]; /* "(65535 x 65535)" and terminator */
     IPTR                    XWindow;
     BOOL                    HostDecoration; /* AxRT: frame of the window manager (WA_HostDecoration) */
     ULONG                   HostFlags;      /* AxRT: WFLG_ title bar gadgets the window asked for */
 };
+
+void int_SetOutlineSize(struct Window *w, UWORD width, UWORD height, struct IntuitionBase *IntuitionBase);
 
 #define SPFLAG_ICONIFIED    	1
 #define SPFLAG_NOICONIFY    	2

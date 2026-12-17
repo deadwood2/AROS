@@ -1488,6 +1488,8 @@ IPTR SizeButtonClass__GM_HANDLEINPUT(Class *cl, struct Gadget *g, struct gpInput
 
                         data->width   = new_width;
                         data->height  = new_height;
+                        if (!OPAQUESIZE)
+                            int_SetOutlineSize(w, new_width, new_height, IntuitionBase);
 
                         /* Rerender the window frame */
 
@@ -1640,6 +1642,9 @@ IPTR SizeButtonClass__GM_GOINACTIVE(Class *cl, struct Gadget *g, struct gpGoInac
             data->drag_canceled = TRUE;
         }
     }
+    /* Clear the XOR outline before repainting the title it crossed. */
+    int_SetOutlineSize(w, 0, 0, IntuitionBase);
+
     data->isrendered = FALSE;
 
     if (data->drag_layerlock)

@@ -124,6 +124,7 @@ static VOID int_openwindow(struct OpenWindowActionMsg *msg,
     ULONG                                helpgroup = 0;
     ULONG                                extrabuttons = 0, extrabuttonsid = ETI_Dummy;
     BOOL                                 hostDecoration = FALSE;
+    BOOL                                 showResizeSize = FALSE;
     ULONG                                hostFlags = 0;
   //ULONG                                      lock;
     ULONG                            windowinvisible = FALSE;
@@ -325,6 +326,9 @@ moreFlags |= (name); else moreFlags &= ~(name)
                 MODIFY_FLAG(WFLG_TOOLBOX);
                 break;
 
+            case WA_ShowResizeSize:
+                showResizeSize = (tag->ti_Data != 0);
+                break;
             case WA_HostDecoration:
                 hostDecoration = (tag->ti_Data != 0);
                 break;
@@ -736,6 +740,7 @@ moreFlags |= (name); else moreFlags &= ~(name)
 
     ((struct IntWindow *)w)->extrabuttons = extrabuttons;
     ((struct IntWindow *)w)->extrabuttonsid = extrabuttonsid;
+    ((struct IntWindow *)w)->ShowResizeSize = showResizeSize;
     ((struct IntWindow *)w)->HostDecoration = hostDecoration;
     ((struct IntWindow *)w)->HostFlags = hostFlags;
 
