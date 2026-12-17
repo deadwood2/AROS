@@ -10,6 +10,7 @@
 
 #include <X11/keysym.h>
 #include <signal.h>
+#include <string.h>
 
 #include "x11_types.h"
 #include "x11.h"
@@ -54,7 +55,77 @@ struct KeyReleaseInfo
     XEvent keyrelease_event;
     BOOL keyrelease_pending;
 #endif
+    /* X keycodes passed to the keyboard hidd as pressed and not released */
+    char keys_down[32];
 };
+
+/****************************************************************************************/
+
+/* A key event to the keyboard hidd, noting which keys it holds down */
+static VOID x11task_kbd_event(struct x11_staticdata *xsd, struct KeyReleaseInfo *kri, XEvent *event)
+{
+    unsigned int kc = event->xkey.keycode;
+
+    if (event->type == KeyRelease)
+    {
+        LOCK_X11
+        if (XCALL(XLookupKeysym, (XKeyEvent *)event, 0) == XK_F12)
+        {
+            kri->f12_down = FALSE;
+        }
+        UNLOCK_X11
+    }
+    if (kc < 256)
+    {
+        if (event->type == KeyPress)
+            kri->keys_down[kc >> 3] |= 1 << (kc & 7);
+        else
+            kri->keys_down[kc >> 3] &= ~(1 << (kc & 7));
+    }
+
+    ObtainSemaphoreShared(&xsd->sema);
+    if (xsd->kbdhidd)
+    {
+        Hidd_Kbd_X11_HandleEvent(xsd->kbdhidd, event);
+    }
+    ReleaseSemaphore(&xsd->sema);
+}
+
+/* A key pressed in one of our windows whose release went to another X
+   client stays down for AROS, with its qualifier and its repeat: Alt+Tab of
+   the window manager grabs the keyboard after the press of Alt went to our
+   window, and the window manager gets the release. On every change of the
+   focus of our windows (grabs too), keys that are down here and up on the
+   X server get their release */
+static VOID x11task_release_lost_keys(struct x11_staticdata *xsd, struct KeyReleaseInfo *kri, XEvent *event)
+{
+    char keys[32];
+    XEvent release;
+    int kc;
+
+    for (kc = 0; kc < 32 && !kri->keys_down[kc]; kc++)
+        ;
+    if (kc == 32)
+        return;
+
+    memset(keys, 0, sizeof(keys));
+    LOCK_X11
+    XCALL(XQueryKeymap, xsd->display, keys);
+    UNLOCK_X11
+
+    for (kc = 0; kc < 256; kc++)
+    {
+        if (!(kri->keys_down[kc >> 3] & (1 << (kc & 7))) || (keys[kc >> 3] & (1 << (kc & 7))))
+            continue;
+        memset(&release, 0, sizeof(release));
+        release.xkey.type = KeyRelease;
+        release.xkey.display = xsd->display;
+        release.xkey.window = event->xany.window;
+        release.xkey.time = xsd->x_time;
+        release.xkey.keycode = kc;
+        x11task_kbd_event(xsd, kri, &release);
+    }
+}
 
 /****************************************************************************************/
 
@@ -215,6 +286,7 @@ static VOID x11task_process_xevent(struct x11_staticdata *xsd, struct MinList *x
             break;
 
         case FocusOut:
+            x11task_release_lost_keys(xsd, kri, event);
             /* A hotkey grab moves the focus to the root for a moment only */
             if (event->xfocus.mode == NotifyGrab || event->xfocus.mode == NotifyUngrab)
                 break;
@@ -231,6 +303,7 @@ static VOID x11task_process_xevent(struct x11_staticdata *xsd, struct MinList *x
             break;
 
         case FocusIn:
+            x11task_release_lost_keys(xsd, kri, event);
             if (event->xfocus.mode == NotifyGrab || event->xfocus.mode == NotifyUngrab)
                 break;
             /* Call the user supplied callback func, if supplied */
@@ -263,12 +336,7 @@ static VOID x11task_process_xevent(struct x11_staticdata *xsd, struct MinList *x
             }
             UNLOCK_X11
 
-            ObtainSemaphoreShared(&xsd->sema);
-            if (xsd->kbdhidd)
-            {
-                Hidd_Kbd_X11_HandleEvent(xsd->kbdhidd, event);
-            }
-            ReleaseSemaphore(&xsd->sema);
+            x11task_kbd_event(xsd, kri, event);
             break;
 
         case KeyRelease:
@@ -279,19 +347,10 @@ static VOID x11task_process_xevent(struct x11_staticdata *xsd, struct MinList *x
             kri->keyrelease_event = *event;
 #else
             LOCK_X11
-            if (XCALL(XLookupKeysym, event, 0) == XK_F12)
-            {
-                kri->f12_down = FALSE;
-            }
             XCALL(XAutoRepeatOn, XSD(cl)->display);
             UNLOCK_X11
 
-            ObtainSemaphoreShared( &xsd->sema );
-            if (xsd->kbdhidd)
-            {
-                Hidd_Kbd_X11_HandleEvent(xsd->kbdhidd, event);
-            }
-            ReleaseSemaphore( &xsd->sema );
+            x11task_kbd_event(xsd, kri, event);
 #endif
             break;
 
@@ -358,20 +417,7 @@ static VOID x11task_keyrelease_pre(struct x11_staticdata *xsd, struct KeyRelease
 #if BETTER_REPEAT_HANDLING
     if (kri->keyrelease_pending)
     {
-        LOCK_X11
-        if (XCALL(XLookupKeysym, (XKeyEvent *)&kri->keyrelease_event, 0)
-                == XK_F12)
-        {
-            kri->f12_down = FALSE;
-        }
-        UNLOCK_X11
-
-        ObtainSemaphoreShared(&xsd->sema);
-        if (xsd->kbdhidd)
-        {
-            Hidd_Kbd_X11_HandleEvent(xsd->kbdhidd, &kri->keyrelease_event);
-        }
-        ReleaseSemaphore(&xsd->sema);
+        x11task_kbd_event(xsd, kri, &kri->keyrelease_event);
         kri->keyrelease_pending = FALSE;
     }
 #endif
@@ -406,20 +452,7 @@ static BOOL x11task_keyrelease_post(struct x11_staticdata *xsd, struct KeyReleas
             TRUE;
         }
 
-        LOCK_X11
-        if (XCALL(XLookupKeysym, (XKeyEvent *)&kri->keyrelease_event, 0)
-                == XK_F12)
-        {
-            kri->f12_down = FALSE;
-        }
-        UNLOCK_X11
-
-        ObtainSemaphoreShared(&xsd->sema);
-        if (xsd->kbdhidd)
-        {
-            Hidd_Kbd_X11_HandleEvent(xsd->kbdhidd, &kri->keyrelease_event);
-        }
-        ReleaseSemaphore(&xsd->sema);
+        x11task_kbd_event(xsd, kri, &kri->keyrelease_event);
     }
 #endif
     return FALSE;
@@ -435,6 +468,7 @@ VOID x11task_entry(struct x11task_params *xtpparam)
     ULONG hostclipboardmask, hotkeymask;
     struct KeyReleaseInfo kri;
     kri.f12_down = FALSE;
+    memset(kri.keys_down, 0, sizeof(kri.keys_down));
     BOOL readxevents = TRUE;
 
     /* copy needed parameter's because they are allocated on the parent's stack */
