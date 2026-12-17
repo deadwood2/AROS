@@ -293,6 +293,23 @@ static LONG set_protect(struct emulbase *emulbase, struct filehandle* fh,
     return ret;
 }
 
+#ifdef AXRT_XATTR
+static LONG set_comment(struct emulbase *emulbase, struct filehandle* fh,
+                        const char *file, const char *comment)
+{
+    LONG ret = 0;
+    char *filename = NULL;
+
+    if ((ret = makefilename(emulbase, &filename, NULL, fh, file)))
+        return ret;
+
+    ret = DoSetComment(emulbase, filename, comment);
+
+    FreeVecPooled(emulbase->mempool, filename);
+    return ret;
+}
+#endif
+
 /*********************************************************************************************/
 
 const ULONG sizes[] = {
@@ -339,8 +356,17 @@ static SIPTR examine(struct emulbase *emulbase, struct filehandle *fh,
     fib->fib_DirEntryType = ead->ed_Type;
     fib->fib_Protection = ead->ed_Prot;
     fib->fib_EntryType = ead->ed_Type;
+#ifdef AXRT_FIB_SIZE64
+    {
+        UQUAD size = DoEntrySize64(emulbase, fh);
+
+        SetFibSize64(fib, size);
+        fib->fib_NumBlocks = (size + 512 - 1) / 512 > 0x7FFFFFFF ? 0x7FFFFFFF : (size + 512 - 1) / 512;
+    }
+#else
     fib->fib_Size = ead->ed_Size;
     fib->fib_NumBlocks = (ead->ed_Size + 512 - 1) / 512;
+#endif
     fib->fib_Date.ds_Days = ead->ed_Days;
     fib->fib_Date.ds_Minute = ead->ed_Mins;
     fib->fib_Date.ds_Tick = ead->ed_Ticks;
@@ -679,6 +705,366 @@ static struct filehandle *new_volume(struct emulbase *emulbase, const char *path
     return NULL;
 }
 
+#ifdef AXRT_INOTIFY
+/*
+ * ACTION_ADD_NOTIFY on top of Linux inotify (AxRT). A reader task waits for
+ * host events and queues them; the handler process turns them into the
+ * NotifyRequest's message or signal. A request on a directory fires for any
+ * change inside it; a request on a file watches the parent directory and
+ * fires for that name. NRF_WAIT_REPLY sends one message at a time and
+ * remembers a change that arrives meanwhile.
+ */
+#include <dos/notify.h>
+
+#define EMUL_NQUEUE 256
+
+struct emul_nwatch
+{
+    struct MinNode node;
+    int wd;
+    struct MinList reqs;
+};
+
+struct emul_nreq
+{
+    struct MinNode node;            /* in watch->reqs */
+    struct NotifyRequest *nr;
+    struct emul_nwatch *watch;
+    char *filename;                 /* NULL: the directory itself */
+    BOOL pending;
+};
+
+struct emul_nmsg
+{
+    struct NotifyMessage msg;
+    struct MinNode node;            /* in notify->outstanding */
+    struct emul_nreq *req;          /* NULL once the request is gone */
+};
+
+struct emul_notify
+{
+    int fd;
+    struct MinList watches;
+    struct MinList outstanding;
+    struct MsgPort *replyport;
+    struct Task *handler;
+    BYTE sigbit;
+    struct SignalSemaphore lock;    /* reader state and event queue */
+    BOOL running;
+    BOOL quit;
+    struct emul_nevent queue[EMUL_NQUEUE];
+    int count;
+    BOOL overflow;
+};
+
+static void notify_reader(struct emul_notify *en)
+{
+    struct emul_nevent ev[EMUL_NOTIFY_BATCH];
+    int n, i;
+
+    ObtainSemaphore(&en->lock);
+    while (!en->quit)
+    {
+        ReleaseSemaphore(&en->lock);
+        n = EmulNotify_Read(en->fd, ev, EMUL_NOTIFY_BATCH);
+        ObtainSemaphore(&en->lock);
+        if (n < 0)
+            break;
+        if (n == 0)
+            continue;
+
+        for (i = 0; i < n; i++)
+        {
+            /* IN_Q_OVERFLOW has no watch descriptor. Refresh all watches. */
+            if (ev[i].wd >= 0 && en->count < EMUL_NQUEUE)
+                en->queue[en->count++] = ev[i];
+            else
+                en->overflow = TRUE;
+        }
+        Signal(en->handler, 1UL << en->sigbit);
+    }
+
+    /* Cleanup can free en and its signal once we release the lock. */
+    en->running = FALSE;
+    Signal(en->handler, 1UL << en->sigbit);
+    ReleaseSemaphore(&en->lock);
+}
+
+static struct emul_notify *notify_init(void)
+{
+    struct emul_notify *en;
+
+    if (!(en = AllocVec(sizeof(*en), MEMF_PUBLIC | MEMF_CLEAR)))
+        return NULL;
+
+    NEWLIST((struct List *)&en->watches);
+    NEWLIST((struct List *)&en->outstanding);
+    InitSemaphore(&en->lock);
+    en->handler = FindTask(NULL);
+    en->sigbit = -1;
+
+    if ((en->fd = EmulNotify_Init()) >= 0 &&
+        (en->replyport = CreateMsgPort()) &&
+        (en->sigbit = AllocSignal(-1)) != -1)
+    {
+        en->running = TRUE;
+        if (NewCreateTask(TASKTAG_PC, notify_reader,
+                          TASKTAG_NAME, "emul-handler notify",
+                          TASKTAG_ARG1, en, TAG_DONE))
+            return en;
+    }
+
+    if (en->sigbit != -1)
+        FreeSignal(en->sigbit);
+    if (en->replyport)
+        DeleteMsgPort(en->replyport);
+    if (en->fd >= 0)
+        EmulNotify_Close(en->fd);
+    FreeVec(en);
+    return NULL;
+}
+
+static void notify_send(struct emul_notify *en, struct emul_nreq *req)
+{
+    struct NotifyRequest *nr = req->nr;
+    struct emul_nmsg *m;
+
+    if (nr->nr_Flags & NRF_SEND_SIGNAL)
+    {
+        Signal(nr->nr_stuff.nr_Signal.nr_Task, 1UL << nr->nr_stuff.nr_Signal.nr_SignalNum);
+        return;
+    }
+
+    if (!(nr->nr_Flags & NRF_SEND_MESSAGE))
+        return;
+
+    if ((nr->nr_Flags & NRF_WAIT_REPLY) && nr->nr_MsgCount > 0)
+    {
+        req->pending = TRUE;
+        return;
+    }
+
+    if (!(m = AllocVec(sizeof(*m), MEMF_PUBLIC | MEMF_CLEAR)))
+        return;
+
+    m->msg.nm_ExecMessage.mn_ReplyPort = en->replyport;
+    m->msg.nm_ExecMessage.mn_Length = sizeof(struct NotifyMessage);
+    m->msg.nm_Class = NOTIFY_CLASS;
+    m->msg.nm_Code = NOTIFY_CODE;
+    m->msg.nm_NReq = nr;
+    m->req = req;
+    AddTail((struct List *)&en->outstanding, (struct Node *)&m->node);
+    nr->nr_MsgCount++;
+    PutMsg(nr->nr_stuff.nr_Msg.nr_Port, &m->msg.nm_ExecMessage);
+}
+
+static void notify_replies(struct emul_notify *en)
+{
+    struct Message *msg;
+
+    while ((msg = GetMsg(en->replyport)))
+    {
+        struct emul_nmsg *m = (struct emul_nmsg *)msg;
+        struct emul_nreq *req = m->req;
+
+        Remove((struct Node *)&m->node);
+        if (req)
+        {
+            req->nr->nr_MsgCount--;
+            if (req->pending && req->nr->nr_MsgCount == 0)
+            {
+                req->pending = FALSE;
+                notify_send(en, req);
+            }
+        }
+        FreeVec(m);
+    }
+}
+
+static void notify_events(struct emul_notify *en)
+{
+    struct emul_nevent ev[EMUL_NQUEUE];
+    struct emul_nwatch *w;
+    struct emul_nreq *req;
+    int n, i;
+    BOOL overflow;
+
+    ObtainSemaphore(&en->lock);
+    n = en->count;
+    CopyMem(en->queue, ev, n * sizeof(struct emul_nevent));
+    en->count = 0;
+    overflow = en->overflow;
+    en->overflow = FALSE;
+    ReleaseSemaphore(&en->lock);
+
+    ForeachNode(&en->watches, w)
+    {
+        ForeachNode(&w->reqs, req)
+        {
+            BOOL hit = overflow;
+
+            for (i = 0; i < n && !hit; i++)
+            {
+                if (ev[i].wd != w->wd)
+                    continue;
+                if (!req->filename || (!ev[i].dir && !strcmp(ev[i].name, req->filename)))
+                    hit = TRUE;
+            }
+            if (hit)
+                notify_send(en, req);
+        }
+    }
+}
+
+static LONG notify_add(struct filehandle *fhv, struct NotifyRequest *nr, SIPTR *err)
+{
+    struct emul_notify *en = fhv->notify;
+    struct emul_nwatch *w;
+    struct emul_nreq *req;
+    char *full = (char *)nr->nr_FullName, *rel, *host, *slash;
+    int wd, len;
+
+    if (!en || !full)
+    {
+        *err = ERROR_ACTION_NOT_KNOWN;
+        return DOSFALSE;
+    }
+
+    /* "VOLUME:path" relative to this volume's host directory */
+    rel = strchr(full, ':');
+    rel = rel ? rel + 1 : full;
+    len = strlen(fhv->hostname) + 1 + strlen(rel) + 1;
+    if (!(host = AllocVec(len, MEMF_ANY)) ||
+        !(req = AllocVec(sizeof(*req), MEMF_PUBLIC | MEMF_CLEAR)))
+    {
+        FreeVec(host);
+        *err = ERROR_NO_FREE_STORE;
+        return DOSFALSE;
+    }
+    strcpy(host, fhv->hostname);
+    if (*rel)
+    {
+        if (host[strlen(host) - 1] != '/')
+            strcat(host, "/");
+        strcat(host, rel);
+    }
+    while (strlen(host) > 1 && host[strlen(host) - 1] == '/')
+        host[strlen(host) - 1] = 0;
+
+    /* A file (or a name that does not exist yet): watch its directory */
+    if (!EmulNotify_IsDir(host) && (slash = strrchr(host, '/')))
+    {
+        req->filename = AllocVec(strlen(slash + 1) + 1, MEMF_ANY);
+        if (req->filename)
+            strcpy(req->filename, slash + 1);
+        if (slash == host)
+            slash[1] = 0;
+        else
+            *slash = 0;
+    }
+
+    wd = EmulNotify_AddWatch(en->fd, host);
+    FreeVec(host);
+    if (wd < 0)
+    {
+        FreeVec(req->filename);
+        FreeVec(req);
+        *err = ERROR_OBJECT_NOT_FOUND;
+        return DOSFALSE;
+    }
+
+    /* inotify returns the same descriptor for the same directory */
+    ForeachNode(&en->watches, w)
+        if (w->wd == wd)
+            break;
+    if (!w->node.mln_Succ)
+    {
+        if (!(w = AllocVec(sizeof(*w), MEMF_PUBLIC | MEMF_CLEAR)))
+        {
+            FreeVec(req->filename);
+            FreeVec(req);
+            *err = ERROR_NO_FREE_STORE;
+            return DOSFALSE;
+        }
+        w->wd = wd;
+        NEWLIST((struct List *)&w->reqs);
+        AddTail((struct List *)&en->watches, (struct Node *)&w->node);
+    }
+
+    req->nr = nr;
+    req->watch = w;
+    AddTail((struct List *)&w->reqs, (struct Node *)&req->node);
+
+    if (nr->nr_Flags & NRF_NOTIFY_INITIAL)
+        notify_send(en, req);
+
+    *err = 0;
+    return DOSTRUE;
+}
+
+static void notify_remove(struct filehandle *fhv, struct NotifyRequest *nr)
+{
+    struct emul_notify *en = fhv->notify;
+    struct emul_nwatch *w;
+    struct emul_nreq *req;
+    struct emul_nmsg *m;
+
+    if (!en)
+        return;
+
+    ForeachNode(&en->watches, w)
+    {
+        ForeachNode(&w->reqs, req)
+        {
+            if (req->nr != nr)
+                continue;
+
+            /* Messages still out are replied by EndNotify() */
+            ForeachNode(&en->outstanding, m)
+            {
+                struct emul_nmsg *real = (struct emul_nmsg *)((UBYTE *)m - offsetof(struct emul_nmsg, node));
+                if (real->req == req)
+                    real->req = NULL;
+            }
+
+            Remove((struct Node *)&req->node);
+            FreeVec(req->filename);
+            FreeVec(req);
+
+            if (IsListEmpty((struct List *)&w->reqs))
+            {
+                EmulNotify_RmWatch(en->fd, w->wd);
+                Remove((struct Node *)&w->node);
+                FreeVec(w);
+            }
+            return;
+        }
+    }
+}
+
+static void notify_cleanup(struct emul_notify *en)
+{
+    if (!en)
+        return;
+
+    ObtainSemaphore(&en->lock);
+    en->quit = TRUE;
+    while (en->running)
+    {
+        ReleaseSemaphore(&en->lock);
+        Wait(1UL << en->sigbit);
+        ObtainSemaphore(&en->lock);
+    }
+    ReleaseSemaphore(&en->lock);
+
+    notify_replies(en);
+    EmulNotify_Close(en->fd);
+    FreeSignal(en->sigbit);
+    DeleteMsgPort(en->replyport);
+    FreeVec(en);
+}
+#endif
+
 #define FH_FROM(x) ((struct filehandle *)(x))
 #define FH_FROM_LOCK(x) \
         ({ BPTR _x = (BPTR)x; \
@@ -763,6 +1149,53 @@ static void handlePacket(struct emulbase *emulbase, struct filehandle *fhv, stru
             Res2 = ERROR_OBJECT_WRONG_TYPE;
         }
         break;
+
+#ifdef AXRT_FIB_SIZE64
+    /* AmigaOS 4 compatible 64-bit position and size (Seek64(), SetFileSize64()) */
+    case ACTION_CHANGE_FILE_POSITION64:
+    case ACTION_GET_FILE_POSITION64:
+        fh = FH_FROM(dp->dp_Arg1);
+        if (fh->type != FHD_FILE)
+        {
+            Res1 = (dp->dp_Type == ACTION_GET_FILE_POSITION64) ? -1 : DOSFALSE;
+            Res2 = ERROR_OBJECT_WRONG_TYPE;
+        }
+        else if (dp->dp_Type == ACTION_GET_FILE_POSITION64)
+        {
+            /* DoSeek() returns the position before the move */
+            Res1 = DoSeek(emulbase, fh, 0, OFFSET_CURRENT, &Res2);
+            if (Res1 != -1)
+                Res2 = 0;
+        }
+        else
+        {
+            Res1 = (DoSeek(emulbase, fh, dp->dp_Arg2, dp->dp_Arg3, &Res2) == -1) ? DOSFALSE : DOSTRUE;
+            if (Res1)
+                Res2 = 0;
+        }
+        break;
+
+    case ACTION_CHANGE_FILE_SIZE64:
+        fh = FH_FROM(dp->dp_Arg1);
+        if (fh->type == FHD_FILE)
+            Res1 = (DoSetSize(emulbase, fh, dp->dp_Arg2, dp->dp_Arg3, &Res2) == -1) ? DOSFALSE : DOSTRUE;
+        else {
+            Res1 = DOSFALSE;
+            Res2 = ERROR_OBJECT_WRONG_TYPE;
+        }
+        break;
+
+    case ACTION_GET_FILE_SIZE64:
+        fh = FH_FROM(dp->dp_Arg1);
+        if (fh->type == FHD_FILE) {
+            Res1 = DoEntrySize64(emulbase, fh);
+            Res2 = 0;
+        } else {
+            Res1 = -1;
+            Res2 = ERROR_OBJECT_WRONG_TYPE;
+        }
+        break;
+#endif
 
     case ACTION_SEEK:
         fh = FH_FROM(dp->dp_Arg1);
@@ -1020,6 +1453,16 @@ static void handlePacket(struct emulbase *emulbase, struct filehandle *fhv, stru
         Res2 = set_protect(emulbase, fh, AROS_BSTR_ADDR(dp->dp_Arg3), dp->dp_Arg4);
         Res1 = (Res2 == 0) ? DOSTRUE : DOSFALSE;
         break;
+
+#ifdef AXRT_XATTR
+    case ACTION_SET_COMMENT:
+        /* dp_Arg1 is unused */
+        fh = FH_FROM_LOCK(dp->dp_Arg2);
+        DCMD(bug("[emul] %p ACTION_SET_COMMENT: %p\n", fhv, fh));
+        Res2 = set_comment(emulbase, fh, AROS_BSTR_ADDR(dp->dp_Arg3), AROS_BSTR_ADDR(dp->dp_Arg4));
+        Res1 = (Res2 == 0) ? DOSTRUE : DOSFALSE;
+        break;
+#endif
           
     case ACTION_PARENT:
         fh = FH_FROM_LOCK(dp->dp_Arg1);
@@ -1131,6 +1574,18 @@ static void handlePacket(struct emulbase *emulbase, struct filehandle *fhv, stru
         Res1 = DOSTRUE;
         break;
 
+#ifdef AXRT_INOTIFY
+    case ACTION_ADD_NOTIFY:
+        Res1 = notify_add(fhv, (struct NotifyRequest *)dp->dp_Arg1, &Res2);
+        break;
+
+    case ACTION_REMOVE_NOTIFY:
+        notify_remove(fhv, (struct NotifyRequest *)dp->dp_Arg1);
+        Res1 = DOSTRUE;
+        Res2 = 0;
+        break;
+#endif
+
 /* FIXME: not supported yet
     case ACTION_SET_COMMENT:
     case ACTION_MORE_CACHE:
@@ -1214,11 +1669,44 @@ static void EmulHandler_work(struct ExecBase *SysBase)
     ReplyPkt(dp, DOSTRUE, 0);
 
     fhv->locks = 1;
+#ifdef AXRT_INOTIFY
+    {
+        struct emul_notify *en = notify_init();
+        struct Message *msg;
+
+        fhv->notify = en;
+        while (fhv->locks)
+        {
+            ULONG mask = 1UL << mp->mp_SigBit, sigs;
+
+            if (en)
+                mask |= (1UL << en->sigbit) | (1UL << en->replyport->mp_SigBit);
+            sigs = Wait(mask);
+
+            if (en)
+            {
+                if (sigs & (1UL << en->replyport->mp_SigBit))
+                    notify_replies(en);
+                if (sigs & (1UL << en->sigbit))
+                    notify_events(en);
+            }
+
+            while (fhv->locks && (msg = GetMsg(mp)))
+            {
+                dp = (struct DosPacket *)msg->mn_Node.ln_Name;
+                handlePacket(emulbase, fhv, mp, dp, DOSBase);
+            }
+        }
+        fhv->notify = NULL;
+        notify_cleanup(en);
+    }
+#else
     while (fhv->locks)
     {
         dp = WaitPkt();
         handlePacket(emulbase, fhv, mp, dp, DOSBase);
     }
+#endif
 
     D(bug("EMUL: Closing volume %s\n", fhv->volumename));
     RemDosEntry(fhv->dl);

@@ -65,6 +65,46 @@ static LONG u2a[][2]=
     { 0           , 0                        }
 };
 
+#ifdef AXRT_XATTR
+#include <sys/xattr.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+/* freedesktop name, so Linux file managers show the same comment */
+#define XATTR_COMMENT    "user.xdg.comment"
+/* Amiga protection bits that chmod() cannot store, as a hex number */
+#define XATTR_PROTECTION "user.amiga.protection"
+#define PROT_EXTRA_MASK  (FIBF_DELETE | FIBF_ARCHIVE | FIBF_PURE | (1 << 7) | FIBF_GRP_DELETE | FIBF_OTR_DELETE)
+
+static void read_comment(const char *path, char *buf, int size)
+{
+    ssize_t n = lgetxattr(path, XATTR_COMMENT, buf, size - 1);
+
+    buf[(n > 0) ? n : 0] = 0;
+}
+
+static ULONG read_protection(const char *path, ULONG prot)
+{
+    char buf[16];
+    const char *base = strrchr(path, '/');
+    ssize_t n = lgetxattr(path, XATTR_PROTECTION, buf, sizeof(buf) - 1);
+
+    if (n > 0)
+    {
+        buf[n] = 0;
+        prot = (prot & ~PROT_EXTRA_MASK) | (strtoul(buf, NULL, 16) & PROT_EXTRA_MASK);
+    }
+
+    /* Linux hides names that start with a dot: that is the H bit */
+    base = base ? base + 1 : path;
+    if (base[0] == '.' && strcmp(base, ".") && strcmp(base, ".."))
+        prot |= (1 << 7);
+
+    return prot;
+}
+#endif
+
 static LONG errno_u2a(int err)
 {
     ULONG i;
@@ -156,7 +196,15 @@ static ULONG prot_u2a(mode_t protect)
 
 /*********************************************************************************************/
 
+static void timestamp2datestamp_ns(struct emulbase *emulbase, time_t *timestamp, long nsec, struct DateStamp *datestamp);
+
 static void timestamp2datestamp(struct emulbase *emulbase, time_t *timestamp, struct DateStamp *datestamp)
+{
+    timestamp2datestamp_ns(emulbase, timestamp, 0, datestamp);
+}
+
+/* With the fraction of the second (nanoseconds), so ticks survive a round trip */
+static void timestamp2datestamp_ns(struct emulbase *emulbase, time_t *timestamp, long nsec, struct DateStamp *datestamp)
 {
     struct ClockData date;
     struct tm *tm;
@@ -181,7 +229,7 @@ static void timestamp2datestamp(struct emulbase *emulbase, time_t *timestamp, st
     secs %= (60 * 60 * 24);
     datestamp->ds_Minute = secs / 60;
     secs %= 60;
-    datestamp->ds_Tick = secs * TICKS_PER_SECOND;
+    datestamp->ds_Tick = secs * TICKS_PER_SECOND + nsec / (1000000000 / TICKS_PER_SECOND);
 }
 
 /*********************************************************************************************/
@@ -763,11 +811,47 @@ LONG DoChMod(struct emulbase *emulbase, char *filename, ULONG prot)
     ret = nocase_chmod(emulbase, filename, prot_a2u(prot));
     if (ret)
         ret = err_u2a(emulbase);
+#ifdef AXRT_XATTR
+    else if (prot & PROT_EXTRA_MASK)
+    {
+        char buf[16];
+
+        snprintf(buf, sizeof(buf), "%x", (unsigned)(prot & PROT_EXTRA_MASK));
+        setxattr(filename, XATTR_PROTECTION, buf, strlen(buf), 0);
+    }
+    else
+        removexattr(filename, XATTR_PROTECTION);
+#endif
 
     HostLib_Unlock();
     
     return ret;
 }
+
+#ifdef AXRT_XATTR
+LONG DoSetComment(struct emulbase *emulbase, char *filename, const char *comment)
+{
+    LONG ret;
+
+    HostLib_Lock();
+
+    fixcase(emulbase, filename);
+    if (comment && *comment)
+        ret = setxattr(filename, XATTR_COMMENT, comment, strlen(comment), 0);
+    else
+    {
+        ret = removexattr(filename, XATTR_COMMENT);
+        if (ret && errno == ENODATA)
+            ret = 0;
+    }
+    if (ret)
+        ret = err_u2a(emulbase);
+
+    HostLib_Unlock();
+
+    return ret;
+}
+#endif
 
 LONG DoHardLink(struct emulbase *emulbase, char *fn, char *oldfile)
 {
@@ -836,6 +920,25 @@ LONG DoSetDate(struct emulbase *emulbase, char *name, struct DateStamp *date)
 {
     struct utimbuf times;
     LONG res;
+
+#ifdef AXRT_XATTR
+    /* Keep the ticks and leave the access time alone */
+    {
+        struct timespec ts[2];
+
+        HostLib_Lock();
+        fixcase(emulbase, name);
+        ts[0].tv_sec = 0;
+        ts[0].tv_nsec = UTIME_OMIT;
+        ts[1].tv_sec = datestamp2timestamp(emulbase, date);
+        ts[1].tv_nsec = (date->ds_Tick % TICKS_PER_SECOND) * (1000000000 / TICKS_PER_SECOND);
+        res = utimensat(AT_FDCWD, name, ts, 0);
+        if (res < 0)
+            res = err_u2a(emulbase);
+        HostLib_Unlock();
+        return res;
+    }
+#endif
 
     HostLib_Lock();
 
@@ -939,29 +1042,38 @@ LONG DoRewindDir(struct emulbase *emulbase, struct filehandle *fh)
     return 0;
 }
 
-static LONG stat_entry(struct emulbase *emulbase, struct filehandle *fh, STRPTR FoundName, struct stat *st)
+/* Host path of an entry in a directory, or of the handle itself */
+static STRPTR entry_path(struct emulbase *emulbase, struct filehandle *fh, STRPTR FoundName)
 {
     STRPTR filename, name;
     ULONG plen, flen;
-    LONG err = 0;
 
-    DEXAM(bug("[emul] stat_entry(): filehandle's path: %s\n", fh->hostname));
-    if (FoundName)
-    {
-        DEXAM(bug("[emul] ...containing object: %s\n", FoundName));
-        plen = strlen(fh->hostname);
-        flen = strlen(FoundName);
-        name = AllocVecPooled(emulbase->mempool, plen + flen + 2);
-        if (NULL == name)
-            return ERROR_NO_FREE_STORE;
+    if (!FoundName)
+        return (STRPTR)fh->hostname;
 
-        strcpy(name, fh->hostname);
-        filename = name + plen;
-        *filename++ = '/';
-        strcpy(filename, FoundName);
-    } else
-        name = fh->hostname;
-  
+    plen = strlen(fh->hostname);
+    flen = strlen(FoundName);
+    name = AllocVecPooled(emulbase->mempool, plen + flen + 2);
+    if (NULL == name)
+        return NULL;
+
+    strcpy(name, fh->hostname);
+    filename = name + plen;
+    *filename++ = '/';
+    strcpy(filename, FoundName);
+    return name;
+}
+
+static void free_entry_path(struct emulbase *emulbase, struct filehandle *fh, STRPTR name)
+{
+    if (name && (char *)name != fh->hostname)
+        FreeVecPooled(emulbase->mempool, name);
+}
+
+static LONG stat_path(struct emulbase *emulbase, STRPTR name, struct stat *st)
+{
+    LONG err;
+
     DEXAM(bug("[emul] Full name: %s\n", name));
 
     HostLib_Lock();
@@ -973,13 +1085,29 @@ static LONG stat_entry(struct emulbase *emulbase, struct filehandle *fh, STRPTR 
 
     HostLib_Unlock();
 
-    if (FoundName)
-    {
-        DEXAM(bug("[emul] Freeing full name\n"));
-        FreeVecPooled(emulbase->mempool, name);
-    }
     return err;
 }
+
+static LONG stat_entry(struct emulbase *emulbase, struct filehandle *fh, STRPTR FoundName, struct stat *st)
+{
+    STRPTR name;
+    LONG err;
+
+    DEXAM(bug("[emul] stat_entry(): filehandle's path: %s\n", fh->hostname));
+    if (!(name = entry_path(emulbase, fh, FoundName)))
+        return ERROR_NO_FREE_STORE;
+
+    err = stat_path(emulbase, name, st);
+
+    free_entry_path(emulbase, fh, name);
+    return err;
+}
+
+#ifdef AXRT_XATTR
+#define EXAMINE_RETURN(x) do { ret = (x); free_entry_path(emulbase, fh, fullpath); return ret; } while (0)
+#else
+#define EXAMINE_RETURN(x) return (x)
+#endif
 
 LONG DoExamineEntry(struct emulbase *emulbase, struct filehandle *fh, char *EntryName,
                    struct ExAllData *ead, ULONG size, ULONG type)
@@ -987,6 +1115,10 @@ LONG DoExamineEntry(struct emulbase *emulbase, struct filehandle *fh, char *Entr
     STRPTR next, end, last, name;
     struct stat st;
     LONG err;
+#ifdef AXRT_XATTR
+    STRPTR fullpath;
+    LONG ret = 0;
+#endif
 
     DEXAM(bug("[emul] DoExamineEntry(0x%p, %s, 0x%p, %u, %u)\n", fh, EntryName, ead, size, type));
 
@@ -1002,9 +1134,20 @@ LONG DoExamineEntry(struct emulbase *emulbase, struct filehandle *fh, char *Entr
     if(next>end) /* > is correct. Not >= */
         return ERROR_BUFFER_OVERFLOW;
 
+#ifdef AXRT_XATTR
+    if (!(fullpath = entry_path(emulbase, fh, EntryName)))
+        return ERROR_NO_FREE_STORE;
+    err = stat_path(emulbase, fullpath, &st);
+    if (err)
+    {
+        free_entry_path(emulbase, fh, fullpath);
+        return err;
+    }
+#else
     err = stat_entry(emulbase, fh, EntryName, &st);
     if (err)
         return err;
+#endif
 
     DEXAM(KrnPrintf("[emul] File mode %o, size %u\n", st.st_mode, st.st_size));
     DEXAM(KrnPrintf("[emul] Filling in information\n"));
@@ -1018,22 +1161,43 @@ LONG DoExamineEntry(struct emulbase *emulbase, struct filehandle *fh, char *Entr
             ead->ed_OwnerGID    = st.st_gid;
         case ED_COMMENT:
             ead->ed_Comment=next;
+#ifdef AXRT_XATTR
+            if (end - next > 1)
+            {
+                char comment[80];
+
+                read_comment(fullpath, comment, (end - next < (LONG)sizeof(comment)) ? end - next : sizeof(comment));
+                strcpy(next, comment);
+                next += strlen(comment);
+            }
+#endif
             *next = '\0'; next++;
             if(next>=end)
-                return ERROR_BUFFER_OVERFLOW;
+                EXAMINE_RETURN(ERROR_BUFFER_OVERFLOW);
         case ED_DATE:
         {
             struct DateStamp stamp;
 
+#ifdef AXRT_XATTR
+            timestamp2datestamp_ns(emulbase, &st.st_mtime, st.st_mtim.tv_nsec, &stamp);
+#else
             timestamp2datestamp(emulbase, &st.st_mtime, &stamp);
+#endif
             ead->ed_Days        = stamp.ds_Days;
             ead->ed_Mins        = stamp.ds_Minute;
             ead->ed_Ticks       = stamp.ds_Tick;
         }
         case ED_PROTECTION:
             ead->ed_Prot        = prot_u2a(st.st_mode);
+#ifdef AXRT_XATTR
+            ead->ed_Prot        = read_protection(fullpath, ead->ed_Prot);
+#endif
         case ED_SIZE:
+#ifdef AXRT_FIB_SIZE64
+            ead->ed_Size        = (st.st_size > 0xFFFFFFFF) ? 0xFFFFFFFF : st.st_size;
+#else
             ead->ed_Size        = st.st_size;
+#endif
         case ED_TYPE:
             if (S_ISDIR(st.st_mode)) {
                 if (EntryName || fh->name[0])
@@ -1062,13 +1226,13 @@ LONG DoExamineEntry(struct emulbase *emulbase, struct filehandle *fh, char *Entr
             for(;;)
             {
                 if(next>=end)
-                    return ERROR_BUFFER_OVERFLOW;
+                    EXAMINE_RETURN(ERROR_BUFFER_OVERFLOW);
                 if(!(*next++=*last++))
                     break;
             }
         case 0:
             ead->ed_Next=(struct ExAllData *)(((IPTR)next+AROS_PTRALIGN-1)&~(AROS_PTRALIGN-1));
-            return 0;
+            EXAMINE_RETURN(0);
     }
 }
 
@@ -1108,6 +1272,31 @@ LONG DoExamineNext(struct emulbase *emulbase, struct filehandle *fh,
     if (!dir)
         return ERROR_NO_MORE_ENTRIES;
 
+#ifdef AXRT_XATTR
+    {
+        STRPTR fullpath = entry_path(emulbase, fh, dir->d_name);
+        char comment[80];
+
+        if (!fullpath)
+            return ERROR_NO_FREE_STORE;
+        err = stat_path(emulbase, fullpath, &st);
+        if (err)
+        {
+            free_entry_path(emulbase, fh, fullpath);
+            return err;
+        }
+
+        FIB->fib_OwnerUID   = st.st_uid;
+        FIB->fib_OwnerGID   = st.st_gid;
+        /* BSTR: length byte first */
+        read_comment(fullpath, comment, sizeof(FIB->fib_Comment) - 1);
+        FIB->fib_Comment[0] = strlen(comment);
+        CopyMem(comment, &FIB->fib_Comment[1], FIB->fib_Comment[0] + 1);
+        timestamp2datestamp_ns(emulbase, &st.st_mtime, st.st_mtim.tv_nsec, &FIB->fib_Date);
+        FIB->fib_Protection = read_protection(fullpath, prot_u2a(st.st_mode));
+        free_entry_path(emulbase, fh, fullpath);
+    }
+#else
     err = stat_entry(emulbase, fh, dir->d_name, &st);
     if (err)
     {
@@ -1122,7 +1311,12 @@ LONG DoExamineNext(struct emulbase *emulbase, struct filehandle *fh,
     FIB->fib_Comment[0] = '\0'; /* no comments available yet! */
     timestamp2datestamp(emulbase, &st.st_mtime, &FIB->fib_Date);
     FIB->fib_Protection = prot_u2a(st.st_mode);
+#endif
+#ifdef AXRT_FIB_SIZE64
+    SetFibSize64(FIB, st.st_size);
+#else
     FIB->fib_Size       = st.st_size;
+#endif
 
     if (S_ISDIR(st.st_mode))
     {
@@ -1375,3 +1569,23 @@ BOOL CheckDir(struct emulbase *emulbase, char *path)
 
     return TRUE;
 }
+
+#ifdef AXRT_FIB_SIZE64
+void SetFibSize64(struct FileInfoBlock *fib, UQUAD size)
+{
+    ULONG magic = FIB_SIZE64_MAGIC;
+
+    fib->fib_Size = (size > 0x7FFFFFFF) ? 0x7FFFFFFF : (LONG)size;
+    CopyMem(&magic, &fib->fib_Reserved[0], sizeof(magic));
+    CopyMem(&size, &fib->fib_Reserved[sizeof(magic)], sizeof(size));
+}
+
+UQUAD DoEntrySize64(struct emulbase *emulbase, struct filehandle *fh)
+{
+    struct stat st;
+
+    if (stat_path(emulbase, (STRPTR)fh->hostname, &st))
+        return 0;
+    return st.st_size;
+}
+#endif

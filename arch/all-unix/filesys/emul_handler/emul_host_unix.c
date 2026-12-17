@@ -180,3 +180,93 @@ static int host_cleanup(struct emulbase *emulbase)
 
 ADD2EXPUNGELIB(host_cleanup, 0);
  
+
+#ifdef AXRT_INOTIFY
+/*
+ * Host change notification for ACTION_ADD_NOTIFY (see emul_handler.c). AxRT
+ * runs as a native Linux process, so inotify is called directly. A reader
+ * task sleeps in EmulNotify_Read(), which returns 0 every half second so the
+ * task can notice that the handler wants it to quit.
+ */
+#include <sys/inotify.h>
+#include <sys/stat.h>
+#include <poll.h>
+#include <string.h>
+
+#define EMUL_NOTIFY_MASK (IN_CREATE | IN_DELETE | IN_MODIFY | IN_ATTRIB | IN_CLOSE_WRITE | \
+                          IN_MOVED_FROM | IN_MOVED_TO | IN_DELETE_SELF | IN_MOVE_SELF)
+
+int EmulNotify_Init(void)
+{
+    return inotify_init1(IN_CLOEXEC);
+}
+
+int EmulNotify_AddWatch(int fd, const char *hostpath)
+{
+    return inotify_add_watch(fd, hostpath, EMUL_NOTIFY_MASK);
+}
+
+void EmulNotify_RmWatch(int fd, int wd)
+{
+    inotify_rm_watch(fd, wd);
+}
+
+int EmulNotify_Read(int fd, struct emul_nevent *events, int max)
+{
+    char buf[EMUL_NOTIFY_BATCH * sizeof(struct inotify_event)] __attribute__((aligned(__alignof__(struct inotify_event))));
+    struct pollfd pfd = { fd, POLLIN, 0 };
+    ssize_t len, pos;
+    int n = 0, r;
+
+    /* Even events without names take a whole header. Leave any further
+       events in the kernel queue for the next read. */
+    if (max <= 0)
+        return -1;
+    if (max > EMUL_NOTIFY_BATCH)
+        max = EMUL_NOTIFY_BATCH;
+
+    r = poll(&pfd, 1, 500);
+    if (r == 0 || (r < 0 && errno == EINTR))
+        return 0;
+    if (r < 0)
+        return -1;
+
+    do
+        len = read(fd, buf, max * sizeof(struct inotify_event));
+    while (len < 0 && errno == EINTR);
+    if (len <= 0)
+        return -1;
+
+    for (pos = 0; pos < len; )
+    {
+        struct inotify_event *ev = (struct inotify_event *)(buf + pos);
+
+        if (!(ev->mask & IN_IGNORED))
+        {
+            events[n].wd = ev->wd;
+            events[n].dir = (ev->len == 0);
+            events[n].name[0] = 0;
+            if (ev->len)
+            {
+                strncpy(events[n].name, ev->name, sizeof(events[n].name) - 1);
+                events[n].name[sizeof(events[n].name) - 1] = 0;
+            }
+            n++;
+        }
+        pos += sizeof(struct inotify_event) + ev->len;
+    }
+    return n;
+}
+
+void EmulNotify_Close(int fd)
+{
+    close(fd);
+}
+
+int EmulNotify_IsDir(const char *hostpath)
+{
+    struct stat st;
+
+    return stat(hostpath, &st) == 0 && S_ISDIR(st.st_mode);
+}
+#endif

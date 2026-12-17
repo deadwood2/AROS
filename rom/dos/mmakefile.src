@@ -56,9 +56,9 @@ FUNCTIONS := abortpkt addbuffers adddosentry addpart addsegment \
 	     open openfromlock output parentdir parentoffh parsepattern \
 	     parsepatternnocase pathpart printfault putstr read readargs \
 	     readitem relabel readlink remassignlist remdosentry remsegment rename \
-	     replypkt runcommand samedevice samelock scanvars seek \
+	     replypkt runcommand samedevice samelock scanvars seek seek64 \
 	     selectinput selectoutput sendpkt setargstr setcomment setconsoletask \
-	     setcurrentdirname setfiledate setfilesize setfilesystask \
+	     setcurrentdirname setfiledate setfilesize setfilesize64 setfilesystask \
 	     setioerr setmode setowner setprogramdir setprogramname \
 	     setprompt setprotection setvar setvbuf splitname startnotify \
 	     strtodate strtolong systemtaglist ungetc unloadseg unlock \

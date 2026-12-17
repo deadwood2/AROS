@@ -7,6 +7,20 @@
 
 struct LibCInterface;
 
+/* Host change notification for ACTION_ADD_NOTIFY (AxRT, Linux inotify). Defined
+   here because both the common handler code and this directory include it. */
+#define AXRT_INOTIFY
+
+/* File comments and the protection bits a Unix mode cannot hold are kept in
+   extended attributes (AxRT) */
+#define AXRT_XATTR
+
+/* Files over 2 GiB: fib_Size holds at most 0x7FFFFFFF, and the private
+   fib_Reserved carries the full size: a ULONG FIB_SIZE64_MAGIC followed by
+   the UQUAD size (both in host byte order) */
+#define AXRT_FIB_SIZE64
+#define FIB_SIZE64_MAGIC 0x53363421
+
 struct PlatformHandle
 {
     ULONG dirpos;       /* Directory search position for Android */
