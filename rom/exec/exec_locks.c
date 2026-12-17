@@ -231,9 +231,9 @@ int ExecLock__InternObtainSystemLock(struct List *systemList, ULONG mode, ULONG 
     D(bug("[Exec:Lock] %s(), List='%s' (%p), mode=%s, flags=%d\n", __func__, name, systemList, mode == SPINLOCK_MODE_WRITE ? "write":"read", flags));
     if (sysListLock)
     {
-        if (flags && LOCKF_DISABLE)
+        if (flags & LOCKF_DISABLE)
             Disable();
-        if (flags && LOCKF_FORBID)
+        if (flags & LOCKF_FORBID)
             Forbid();
 
         EXEC_SPINLOCK_LOCK(sysListLock, NULL, mode);
@@ -327,9 +327,9 @@ int ExecLock__ObtainLock(void * lock, ULONG mode, ULONG flags)
 
     if (lock)
     {
-        if (flags && LOCKF_DISABLE)
+        if (flags & LOCKF_DISABLE)
             Disable();
-        if (flags && LOCKF_FORBID)
+        if (flags & LOCKF_FORBID)
             Forbid();
 
         EXEC_SPINLOCK_LOCK(lock, NULL, mode);
