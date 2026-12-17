@@ -3211,7 +3211,10 @@ static void JAM1TemplateBuffered(ULONG *xbuf, UWORD starty, UWORD width, UWORD h
             {
                 mask = 0x8000;
                 array++;
-                bitword = AROS_BE2WORD(*array);
+                /* The next word only when the row goes on: at the end of the
+                   last row it would lie past the template */
+                if (x + 1 < width)
+                    bitword = AROS_BE2WORD(*array);
             }
         }
 
@@ -3240,7 +3243,10 @@ static void ComplementTemplateBuffered(ULONG *xbuf, UWORD starty, UWORD width, U
             {
                 mask = 0x8000;
                 array++;
-                bitword = AROS_BE2WORD(*array);
+                /* The next word only when the row goes on: at the end of the
+                   last row it would lie past the template */
+                if (x + 1 < width)
+                    bitword = AROS_BE2WORD(*array);
             }
         }
 
@@ -3271,7 +3277,10 @@ static void JAM2TemplateBuffered(ULONG *xbuf, UWORD starty, UWORD width, UWORD h
             {
                 mask = 0x8000;
                 array++;
-                bitword = AROS_BE2WORD(*array);
+                /* The next word only when the row goes on: at the end of the
+                   last row it would lie past the template */
+                if (x + 1 < width)
+                    bitword = AROS_BE2WORD(*array);
             }
         }
 

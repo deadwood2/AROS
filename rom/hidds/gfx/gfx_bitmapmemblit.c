@@ -868,7 +868,8 @@ VOID BM__Hidd_BitMap__PutMemTemplate8(OOP_Class *cl, OOP_Object *o, struct pHidd
                     {
                         mask = 0x8000;
                         array++;
-                        bitword = AROS_BE2WORD(*array);
+                        if (x + 1 < msg->width)
+                            bitword = AROS_BE2WORD(*array);
                     }
 
                 } /* for(x = 0; x < msg->width; x++) */
@@ -884,7 +885,8 @@ VOID BM__Hidd_BitMap__PutMemTemplate8(OOP_Class *cl, OOP_Object *o, struct pHidd
                     {
                         mask = 0x8000;
                         array++;
-                        bitword = AROS_BE2WORD(*array);
+                        if (x + 1 < msg->width)
+                            bitword = AROS_BE2WORD(*array);
                     }
 
                 } /* for(x = 0; x < msg->width; x++) */
@@ -900,7 +902,8 @@ VOID BM__Hidd_BitMap__PutMemTemplate8(OOP_Class *cl, OOP_Object *o, struct pHidd
                     {
                         mask = 0x8000;
                         array++;
-                        bitword = AROS_BE2WORD(*array);
+                        if (x + 1 < msg->width)
+                            bitword = AROS_BE2WORD(*array);
                     }
                 } /* for(x = 0; x < msg->width; x++) */
                 break;
@@ -915,7 +918,8 @@ VOID BM__Hidd_BitMap__PutMemTemplate8(OOP_Class *cl, OOP_Object *o, struct pHidd
                     {
                         mask = 0x8000;
                         array++;
-                        bitword = AROS_BE2WORD(*array);
+                        if (x + 1 < msg->width)
+                            bitword = AROS_BE2WORD(*array);
                     }
                  } /* for(x = 0; x < msg->width; x++) */
                 break;
@@ -930,7 +934,8 @@ VOID BM__Hidd_BitMap__PutMemTemplate8(OOP_Class *cl, OOP_Object *o, struct pHidd
                     {
                         mask = 0x8000;
                         array++;
-                        bitword = AROS_BE2WORD(*array);
+                        if (x + 1 < msg->width)
+                            bitword = AROS_BE2WORD(*array);
                     }
 
                 } /* for(x = 0; x < msg->width; x++) */
@@ -946,7 +951,8 @@ VOID BM__Hidd_BitMap__PutMemTemplate8(OOP_Class *cl, OOP_Object *o, struct pHidd
                     {
                         mask = 0x8000;
                         array++;
-                        bitword = AROS_BE2WORD(*array);
+                        if (x + 1 < msg->width)
+                            bitword = AROS_BE2WORD(*array);
                     }
                 } /* for(x = 0; x < msg->width; x++) */
                 break;
@@ -1013,7 +1019,8 @@ VOID BM__Hidd_BitMap__PutMemTemplate16(OOP_Class *cl, OOP_Object *o, struct pHid
                     {
                         mask = 0x8000;
                         array++;
-                        bitword = AROS_BE2WORD(*array);
+                        if (x + 1 < msg->width)
+                            bitword = AROS_BE2WORD(*array);
                     }
 
                 } /* for(x = 0; x < msg->width; x++) */
@@ -1029,7 +1036,8 @@ VOID BM__Hidd_BitMap__PutMemTemplate16(OOP_Class *cl, OOP_Object *o, struct pHid
                     {
                         mask = 0x8000;
                         array++;
-                        bitword = AROS_BE2WORD(*array);
+                        if (x + 1 < msg->width)
+                            bitword = AROS_BE2WORD(*array);
                     }
 
                 } /* for(x = 0; x < msg->width; x++) */
@@ -1045,7 +1053,8 @@ VOID BM__Hidd_BitMap__PutMemTemplate16(OOP_Class *cl, OOP_Object *o, struct pHid
                     {
                         mask = 0x8000;
                         array++;
-                        bitword = AROS_BE2WORD(*array);
+                        if (x + 1 < msg->width)
+                            bitword = AROS_BE2WORD(*array);
                     }
                 } /* for(x = 0; x < msg->width; x++) */
                 break;
@@ -1060,7 +1069,8 @@ VOID BM__Hidd_BitMap__PutMemTemplate16(OOP_Class *cl, OOP_Object *o, struct pHid
                     {
                         mask = 0x8000;
                         array++;
-                        bitword = AROS_BE2WORD(*array);
+                        if (x + 1 < msg->width)
+                            bitword = AROS_BE2WORD(*array);
                     }
                  } /* for(x = 0; x < msg->width; x++) */
                 break;
@@ -1075,7 +1085,8 @@ VOID BM__Hidd_BitMap__PutMemTemplate16(OOP_Class *cl, OOP_Object *o, struct pHid
                     {
                         mask = 0x8000;
                         array++;
-                        bitword = AROS_BE2WORD(*array);
+                        if (x + 1 < msg->width)
+                            bitword = AROS_BE2WORD(*array);
                     }
 
                 } /* for(x = 0; x < msg->width; x++) */
@@ -1091,7 +1102,8 @@ VOID BM__Hidd_BitMap__PutMemTemplate16(OOP_Class *cl, OOP_Object *o, struct pHid
                     {
                         mask = 0x8000;
                         array++;
-                        bitword = AROS_BE2WORD(*array);
+                        if (x + 1 < msg->width)
+                            bitword = AROS_BE2WORD(*array);
                     }
                 } /* for(x = 0; x < msg->width; x++) */
                 break;
@@ -1184,7 +1196,8 @@ VOID BM__Hidd_BitMap__PutMemTemplate24(OOP_Class *cl, OOP_Object *o, struct pHid
                     {
                         mask = 0x8000;
                         array++;
-                        bitword = AROS_BE2WORD(*array);
+                        if (x + 1 < msg->width)
+                            bitword = AROS_BE2WORD(*array);
                     }
 
                 } /* for(x = 0; x < msg->width; x++) */
@@ -1205,7 +1218,8 @@ VOID BM__Hidd_BitMap__PutMemTemplate24(OOP_Class *cl, OOP_Object *o, struct pHid
                     {
                         mask = 0x8000;
                         array++;
-                        bitword = AROS_BE2WORD(*array);
+                        if (x + 1 < msg->width)
+                            bitword = AROS_BE2WORD(*array);
                     }
 
                 } /* for(x = 0; x < msg->width; x++) */
@@ -1226,7 +1240,8 @@ VOID BM__Hidd_BitMap__PutMemTemplate24(OOP_Class *cl, OOP_Object *o, struct pHid
                     {
                         mask = 0x8000;
                         array++;
-                        bitword = AROS_BE2WORD(*array);
+                        if (x + 1 < msg->width)
+                            bitword = AROS_BE2WORD(*array);
                     }
                 } /* for(x = 0; x < msg->width; x++) */
                 break;
@@ -1246,7 +1261,8 @@ VOID BM__Hidd_BitMap__PutMemTemplate24(OOP_Class *cl, OOP_Object *o, struct pHid
                     {
                         mask = 0x8000;
                         array++;
-                        bitword = AROS_BE2WORD(*array);
+                        if (x + 1 < msg->width)
+                            bitword = AROS_BE2WORD(*array);
                     }
                  } /* for(x = 0; x < msg->width; x++) */
                 break;
@@ -1272,7 +1288,8 @@ VOID BM__Hidd_BitMap__PutMemTemplate24(OOP_Class *cl, OOP_Object *o, struct pHid
                     {
                         mask = 0x8000;
                         array++;
-                        bitword = AROS_BE2WORD(*array);
+                        if (x + 1 < msg->width)
+                            bitword = AROS_BE2WORD(*array);
                     }
 
                 } /* for(x = 0; x < msg->width; x++) */
@@ -1299,7 +1316,8 @@ VOID BM__Hidd_BitMap__PutMemTemplate24(OOP_Class *cl, OOP_Object *o, struct pHid
                     {
                         mask = 0x8000;
                         array++;
-                        bitword = AROS_BE2WORD(*array);
+                        if (x + 1 < msg->width)
+                            bitword = AROS_BE2WORD(*array);
                     }
                 } /* for(x = 0; x < msg->width; x++) */
                 break;
@@ -1367,7 +1385,8 @@ VOID BM__Hidd_BitMap__PutMemTemplate32(OOP_Class *cl, OOP_Object *o, struct pHid
                     {
                         mask = 0x8000;
                         array++;
-                        bitword = AROS_BE2WORD(*array);
+                        if (x + 1 < msg->width)
+                            bitword = AROS_BE2WORD(*array);
                     }
 
                 } /* for(x = 0; x < msg->width; x++) */
@@ -1383,7 +1402,8 @@ VOID BM__Hidd_BitMap__PutMemTemplate32(OOP_Class *cl, OOP_Object *o, struct pHid
                     {
                         mask = 0x8000;
                         array++;
-                        bitword = AROS_BE2WORD(*array);
+                        if (x + 1 < msg->width)
+                            bitword = AROS_BE2WORD(*array);
                     }
 
                 } /* for(x = 0; x < msg->width; x++) */
@@ -1399,7 +1419,8 @@ VOID BM__Hidd_BitMap__PutMemTemplate32(OOP_Class *cl, OOP_Object *o, struct pHid
                     {
                         mask = 0x8000;
                         array++;
-                        bitword = AROS_BE2WORD(*array);
+                        if (x + 1 < msg->width)
+                            bitword = AROS_BE2WORD(*array);
                     }
                 } /* for(x = 0; x < msg->width; x++) */
                 break;
@@ -1414,7 +1435,8 @@ VOID BM__Hidd_BitMap__PutMemTemplate32(OOP_Class *cl, OOP_Object *o, struct pHid
                     {
                         mask = 0x8000;
                         array++;
-                        bitword = AROS_BE2WORD(*array);
+                        if (x + 1 < msg->width)
+                            bitword = AROS_BE2WORD(*array);
                     }
                  } /* for(x = 0; x < msg->width; x++) */
                 break;
@@ -1429,7 +1451,8 @@ VOID BM__Hidd_BitMap__PutMemTemplate32(OOP_Class *cl, OOP_Object *o, struct pHid
                     {
                         mask = 0x8000;
                         array++;
-                        bitword = AROS_BE2WORD(*array);
+                        if (x + 1 < msg->width)
+                            bitword = AROS_BE2WORD(*array);
                     }
 
                 } /* for(x = 0; x < msg->width; x++) */
@@ -1445,7 +1468,8 @@ VOID BM__Hidd_BitMap__PutMemTemplate32(OOP_Class *cl, OOP_Object *o, struct pHid
                     {
                         mask = 0x8000;
                         array++;
-                        bitword = AROS_BE2WORD(*array);
+                        if (x + 1 < msg->width)
+                            bitword = AROS_BE2WORD(*array);
                     }
                 } /* for(x = 0; x < msg->width; x++) */
                 break;
