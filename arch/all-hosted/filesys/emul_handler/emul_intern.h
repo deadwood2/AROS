@@ -125,6 +125,9 @@ LONG DoExamineAll(struct emulbase *emulbase, struct filehandle *fh, struct ExAll
                   struct ExAllControl *eac, ULONG size, ULONG type, struct DosLibrary *DOSBase);
 
 char *GetHomeDir(struct emulbase *emulbase, char *user);
+#ifdef AXRT_RAM_DISK
+BOOL GetRamDir(struct emulbase *emulbase, char *dir, ULONG len);
+#endif
 ULONG GetCurrentDir(struct emulbase *emulbase, char *path, ULONG len);
 BOOL CheckDir(struct emulbase *emulbase, char *name);
 

@@ -21,6 +21,10 @@ struct LibCInterface;
 #define AXRT_FIB_SIZE64
 #define FIB_SIZE64_MAGIC 0x53363421
 
+/* RAM: as the volume "RAM Disk" on the host directory the runtime start-up
+   passes in AXRT_RAM_MOUNT (AxRT, rt_startup.c) */
+#define AXRT_RAM_DISK
+
 struct PlatformHandle
 {
     ULONG dirpos;       /* Directory search position for Android */

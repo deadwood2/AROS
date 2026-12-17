@@ -11,6 +11,8 @@
 #include <unistd.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <dlfcn.h>
 #define __USE_GNU
 #include <pthread.h>
@@ -25,6 +27,24 @@
 
 int main_Decoration();
 int main_IPrefs();
+
+/*
+ * RAM: is a directory in the host's memory, shared by the user's AxRT
+ * programs and visible to Linux programs: /dev/shm/axrt-ram-<uid>, or the
+ * directory in AXRT_RAM_DIR. /dev/shm is shared by all users, so the runtime
+ * takes only a real directory (not a link) of this user with mode 0700, in a
+ * directory others cannot change (or with the sticky bit); otherwise RAM:
+ * stays the private ram-handler of the program.
+ * AXRT_RAM_MOUNT holds the directory while RAM: is on it, unset otherwise:
+ * emul-handler mounts it at start-up, and programs that hand files of RAM:
+ * to Linux programs find their host paths. Every start sets it anew.
+ */
+#define RAM_HANDLER         "L/ram-handler"
+#define ENV_AXRT_RAM_DIR    "AXRT_RAM_DIR"
+#define ENV_AXRT_RAM_MOUNT  "AXRT_RAM_MOUNT"
+#define RAM_DIR_MAX         200 /* "RAM Disk:" and the path fit the BSTR of the DOS node */
+
+static char ram_dir[RAM_DIR_MAX];
 
 static CONST_STRPTR Kickstart [] =
 {
@@ -56,7 +76,7 @@ static CONST_STRPTR Kickstart [] =
         "Devs/input.device",
         "Devs/keyboard.device",
         "Devs/gameport.device",
-        "L/ram-handler",
+        RAM_HANDLER,
         "boot/runtimelinux/Libs/debug.library",
         "Devs/console.device",
         "L/con-handler",
@@ -145,23 +165,26 @@ static struct ExecBase * EarlyExecInit()
 
 static void InitKickstart(struct ExecBase *SysBase)
 {
-    LONG i = 0;
+    LONG i = 0, n = 0;
     struct Resident ** resList = AllocMem(sizeof(struct Resident *) * Kickstart_Count, MEMF_PUBLIC | MEMF_CLEAR);
     STRPTR root = getenv(ENV_AXRT_ROOT);
 
-    while (Kickstart[i] != NULL)
+    for (; Kickstart[i] != NULL; i++)
     {
         TEXT path[512] = { 0 };
+
+        /* emul-handler mounts RAM: on the shared directory */
+        if (ram_dir[0] && !strcmp(Kickstart[i], RAM_HANDLER))
+            continue;
+
         if (root) strncat(path, root, strlen(root));
         strncat(path, Kickstart[i], strlen(Kickstart[i]));
 
-        resList[i] = LoadResident(path);
-
-        i++;
+        resList[n++] = LoadResident(path);
     }
-    resList[i] = NULL;
+    resList[n] = NULL;
 
-    _sort(resList, i);
+    _sort(resList, n);
     SysBase->ResModules = resList;
 
     InitCode(RTF_SINGLETASK, 0);
@@ -360,6 +383,84 @@ static void check_install_usersys(const char *runtimeroot, const char *usersys)
     }
 }
 
+/* Fills ram_dir with the RAM: directory when it is safe to share, see RAM_HANDLER */
+static void check_ram_dir(void)
+{
+    const char *env = getenv(ENV_AXRT_RAM_DIR);
+    const char *why = NULL;
+    char dir[RAM_DIR_MAX];
+    struct stat st;
+    int fd;
+    size_t len;
+
+    ram_dir[0] = 0;
+    if (env && env[0])
+        snprintf(dir, sizeof(dir), "%s", env);
+    else
+        snprintf(dir, sizeof(dir), "/dev/shm/axrt-ram-%u", (unsigned)getuid());
+    len = strlen(dir);
+    while (len > 1 && dir[len - 1] == '/')
+        dir[--len] = 0;
+
+    if (dir[0] != '/' || (env && strlen(env) >= sizeof(dir)))
+        why = "not an absolute path of up to 199 characters";
+    else if (strchr(dir, '~'))
+        why = "a path with ~"; /* emul-handler reads ~ as a home directory */
+    else
+    {
+        /* The parent may not let others swap the directory after the checks:
+           not writable by others, or with the sticky bit (/dev/shm, /tmp) */
+        char parent[RAM_DIR_MAX];
+        char *slash;
+
+        strcpy(parent, dir);
+        slash = strrchr(parent, '/');
+        slash[slash == parent ? 1 : 0] = 0;
+        if (stat(parent, &st) == -1)
+            why = strerror(errno);
+        else if ((st.st_mode & S_IWOTH) && !(st.st_mode & S_ISVTX))
+            why = "in a directory others may change";
+    }
+
+    if (!why)
+    {
+        if (mkdir(dir, 0700) == 0)
+        {
+            /* A umask may have taken bits of the owner from the new directory */
+            fchmodat(AT_FDCWD, dir, 0700, AT_SYMLINK_NOFOLLOW);
+        }
+        else if (errno != EEXIST)
+            why = strerror(errno);
+    }
+
+    if (!why)
+    {
+        /* The last part must not be a link; the checks look at what was opened */
+        fd = open(dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        if (fd == -1)
+            why = (errno == ELOOP || errno == ENOTDIR) ? "not a directory" : strerror(errno);
+        else
+        {
+            if (fstat(fd, &st) == -1)
+                why = strerror(errno);
+            else if (st.st_uid != getuid())
+                why = "owned by another user";
+            else if ((st.st_mode & 07777) != 0700)
+                why = "permissions other than 0700";
+            close(fd);
+        }
+    }
+
+    if (why)
+    {
+        printf("<<WARNING>>: RAM: not on %s (%s), it stays private to this program\n", dir, why);
+        unsetenv(ENV_AXRT_RAM_MOUNT);
+        return;
+    }
+    strcpy(ram_dir, dir);
+    setenv(ENV_AXRT_RAM_MOUNT, ram_dir, 1);
+}
+
 static void check_runtimeroot(const char *runtimeroot)
 {
     int notfound = 1;
@@ -479,6 +580,10 @@ __attribute__((visibility("default"))) void __set_runtime_env(int __version, __s
 
     /* Check & Install USERSYS */
     check_install_usersys(RUNTIME_ROOT, __usersys);
+
+    /* Shared RAM: */
+    check_ram_dir();
+    printf("<<INFO>>: RAM DISK    : %s\n", ram_dir[0] ? ram_dir : "private");
 
     setenv(ENV_AXRT_ROOT, RUNTIME_ROOT, 1);
     setenv("AXRTSYS", AXRTSYS, 1);

@@ -4,7 +4,9 @@
 
 
 #include <string.h>
+#include <strings.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #include <proto/dos.h>
 
@@ -52,6 +54,19 @@ static BOOL extractvolume(const char *amigapath, char *volume, int vsize)
         }
     }
     return FALSE;
+}
+
+/* RAM Disk: is a directory of the host while the runtime has RAM: there
+   (AXRT_RAM_MOUNT, rt_startup.c): a resolved RAM Disk: path becomes ROOT: */
+static void ramdisk2root(char *adir, int size)
+{
+    const char *mount = getenv("AXRT_RAM_MOUNT");
+    char tail[1024];
+
+    if (strncasecmp(adir, "RAM Disk:", 9) || !mount || mount[0] != '/')
+        return;
+    snprintf(tail, sizeof(tail), "%s", adir + 9);
+    snprintf(adir, size, "ROOT:%s%s%s", mount + 1, tail[0] ? "/" : "", tail);
 }
 
 static void enhancedpathtranslation(char *hostpath)
@@ -139,6 +154,7 @@ LONG __shims_amiga2host(const char *func, const char *amigapath, char *hostpath)
         /* If the lock was resolved, modify the path */
         if (adir[0] != 0)
         {
+            ramdisk2root(adir, sizeof(adir));
             strcat(adir, "/");
             strreplace(hostpath, volume, adir);
         }

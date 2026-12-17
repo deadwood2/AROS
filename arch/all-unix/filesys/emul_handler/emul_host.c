@@ -1575,6 +1575,27 @@ LONG DoExamineAll(struct emulbase *emulbase, struct filehandle *fh, struct ExAll
     return error;
 }
 
+#ifdef AXRT_RAM_DISK
+/* The host directory of RAM: from the runtime start-up; FALSE when RAM: stays ram-handler */
+BOOL GetRamDir(struct emulbase *emulbase, char *dir, ULONG len)
+{
+    char *env;
+    BOOL ok = FALSE;
+
+    HostLib_Lock();
+    env = emulbase->pdata.SysIFace->getenv("AXRT_RAM_MOUNT");
+    AROS_HOST_BARRIER
+    if (env && env[0] == '/' && strlen(env) < len)
+    {
+        strcpy(dir, env);
+        ok = TRUE;
+    }
+    HostLib_Unlock();
+
+    return ok;
+}
+#endif
+
 char *GetHomeDir(struct emulbase *emulbase, char *sp)
 {
     char *home = NULL;

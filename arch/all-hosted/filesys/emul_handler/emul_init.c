@@ -24,29 +24,19 @@
 #include <string.h>
 #include <stddef.h>
 
-static LONG startup(struct emulbase *emulbase)
+/* A DOS device of this handler; device is the startup string, see new_volume().
+   A boot priority of -128 never makes it the boot device. */
+static void add_node(CONST_STRPTR name, CONST_STRPTR device, BYTE bootpri)
 {
     APTR ExpansionBase;
 
-    D(bug("[Emulhandler] startup\n"));
-
-    HostLibBase = OpenResource("hostlib.resource");
-    D(bug("[EmulHandler] got hostlib.resource %p\n", HostLibBase));
-    if (!HostLibBase)
-        return FALSE;
-
-    emulbase->mempool = CreatePool(MEMF_ANY|MEMF_SEM_PROTECTED, 4096, 2000);
-    if (!emulbase->mempool)
-        return FALSE;
-
-    /* Create a BootNode so we can boot from this device */
     if ((ExpansionBase = OpenLibrary("expansion.library", 0)))
     {
         struct DeviceNode *dn;
         IPTR pp[4 + sizeof(struct DosEnvec)/sizeof(IPTR)] = {};
 
-        pp[0]                 = (IPTR)"EMU";
-        pp[1]                 = 0;
+        pp[0]                 = (IPTR)name;
+        pp[1]                 = (IPTR)device;
         pp[2]                 = 0;
         pp[DE_TABLESIZE  + 4] = DE_DOSTYPE;
         /* .... */
@@ -63,16 +53,52 @@ static LONG startup(struct emulbase *emulbase)
             dn->dn_StackSize = 16384;
             dn->dn_GlobalVec = (BPTR)-1;
 
-            AddDosNode(0, ADNF_STARTPROC, dn);
+            AddDosNode(bootpri, ADNF_STARTPROC, dn);
         }
 
         CloseLibrary(ExpansionBase);
     }
+}
+
+static LONG startup(struct emulbase *emulbase)
+{
+    D(bug("[Emulhandler] startup\n"));
+
+    HostLibBase = OpenResource("hostlib.resource");
+    D(bug("[EmulHandler] got hostlib.resource %p\n", HostLibBase));
+    if (!HostLibBase)
+        return FALSE;
+
+    emulbase->mempool = CreatePool(MEMF_ANY|MEMF_SEM_PROTECTED, 4096, 2000);
+    if (!emulbase->mempool)
+        return FALSE;
+
+    /* Create a BootNode so we can boot from this device */
+    add_node("EMU", NULL, 0);
 
     return TRUE;
 }
 
 ADD2INITLIB(startup, -10)
+
+#ifdef AXRT_RAM_DISK
+/*
+ * AxRT: RAM: on the host directory the runtime start-up chose, with the
+ * volume "RAM Disk" as on the Amiga. Runs after host_startup(), which gives
+ * access to the host's environment.
+ */
+static LONG ram_startup(struct emulbase *emulbase)
+{
+    char device[256] = "RAM Disk:";
+
+    if (GetRamDir(emulbase, device + 9, sizeof(device) - 9))
+        add_node("RAM", device, -128);
+
+    return TRUE;
+}
+
+ADD2INITLIB(ram_startup, 10)
+#endif
 
 /*********************************************************************************************/
 
