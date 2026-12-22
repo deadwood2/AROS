@@ -31,6 +31,14 @@ BOOL pMatch(pix_S[], CONST_STRPTR, LONG *, BOOL *, struct Library *CxBase);
 VOID GetNext(CONST_STRPTR *);
 BOOL IsSeparator(char);
 
+static CONST_STRPTR SkipSeparators(CONST_STRPTR str)
+{
+    /* NUL ends a token but must never be skipped. */
+    while (*str && IsSeparator(*str))
+        str++;
+    return str;
+}
+
 /*****************************************************************************
 
     NAME */
@@ -118,10 +126,7 @@ BOOL IsSeparator(char);
 
     DEBUG_PARSEIX(dprintf("ParseIX: ix = 0x%lx, desc = \"%s\"\n", ix, desc));
     
-    while (IsSeparator(*desc))
-    {
-        desc++;
-    }
+    desc = SkipSeparators(desc);
     
     dash = FALSE;
     
@@ -307,10 +312,7 @@ VOID GetNext(CONST_STRPTR *str)
         (*str)++;
     }
     
-    while (IsSeparator(**str) && !(**str=='\0'))
-    {
-        (*str)++;
-    }
+    *str = SkipSeparators(*str);
 }
 
 
