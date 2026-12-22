@@ -153,6 +153,8 @@
            return RETURN_FAIL; \
        } \
        D(CopyMem(dp, &olddp, sizeof(olddp));) \
+       /* CliInit or the asynchronous reply can hand the packet back to its owner. */ \
+       type = dp->dp_Type; \
        flags = dp->dp_Res1 ? CliInitNewcli(dp) : CliInitRun(dp); \
        if (flags & FNF_VALIDFLAGS) { \
            if ((flags & FNF_SYSTEM) && (flags & FNF_ASYNCSYSTEM)) { \
@@ -164,7 +166,6 @@
                return RETURN_ERROR; \
            } \
        } \
-       type = dp->dp_Type; \
        me->pr_HomeDir = BNULL; \
        segArray = BADDR(me->pr_SegList); \
        segArray[4] = segArray[3]; \
