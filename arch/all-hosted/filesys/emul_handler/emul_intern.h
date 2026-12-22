@@ -125,6 +125,10 @@ LONG DoExamineAll(struct emulbase *emulbase, struct filehandle *fh, struct ExAll
                   struct ExAllControl *eac, ULONG size, ULONG type, struct DosLibrary *DOSBase);
 
 char *GetHomeDir(struct emulbase *emulbase, char *user);
+/* AxRT: the components of a host path, from offset from on, that a program
+   took cut from a FileInfoBlock (107 characters) as the longer names on the
+   host; NULL when nothing changes, else a new path (mempool) */
+char *DoLongNames(struct emulbase *emulbase, char *path, int from);
 #ifdef AXRT_RAM_DISK
 BOOL GetRamDir(struct emulbase *emulbase, char *dir, ULONG len);
 #endif

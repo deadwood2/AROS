@@ -6,6 +6,7 @@
 #include "graphics_intern.h"
 #undef CyberGfxBase
 #include <graphics/utf8text.h>
+#include <dos/hostnames.h>
 #include <proto/graphics.h>
 #include <proto/exec.h>
 #include <proto/cybergraphics.h>
@@ -94,7 +95,16 @@ static WORD layout_width(const struct UTF8Layout *layout, const char *text, ULON
 {
     int width;
 
-    pango_layout_set_text(layout->layout, text, count);
+    /* U+F03A is a ':' of a host name (<dos/hostnames.h>) */
+    if (g_strstr_len(text, count, HOSTNAME_COLON_UTF8))
+    {
+        char *shown = g_strndup(text, count);
+
+        pango_layout_set_text(layout->layout, shown, HostNameFromAmiga(shown));
+        g_free(shown);
+    }
+    else
+        pango_layout_set_text(layout->layout, text, count);
     pango_layout_get_size(layout->layout, &width, NULL);
     return MIN((int)(width * layout->scale / PANGO_SCALE + 0.5), SHRT_MAX);
 }
@@ -123,6 +133,9 @@ static const UWORD *font_codepage(const struct TextFont *font)
 
 static int native_byte(const struct TextFont *font, const UWORD *codepage, gunichar ch)
 {
+    /* U+F03A is a ':' of a host name (<dos/hostnames.h>) */
+    if (ch == HOSTNAME_COLON)
+        ch = ':';
     if (ch >= 0x20 && ch <= 0x7e && ch >= font->tf_LoChar && ch <= font->tf_HiChar &&
         (!codepage || codepage[ch] == ch))
         return ch;

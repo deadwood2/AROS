@@ -26,6 +26,7 @@
 #include <aros/debug.h>
 #include <aros/symbolsets.h>
 #include <dos/dosasl.h>
+#include <dos/hostnames.h>
 #include <hidd/unixio.h>
 #include <utility/date.h>
 #include <proto/dos.h>
@@ -339,6 +340,26 @@ static void fixcase(struct emulbase *emulbase, char *pathname)
 
 #endif
 
+/*
+ * A new object (a file of MODE_NEWFILE, a directory, a link, the new name of
+ * a rename) gets the name asked for: the case of its directories is fixed,
+ * not its own. The host is case sensitive, so a name that differs from an
+ * existing one only in case is another object there; matching it would
+ * write over the existing file or merge two directories (a copy of a Linux
+ * tree with Makefile and makefile in one directory).
+ */
+static void fixcase_parent(struct emulbase *emulbase, char *pathname)
+{
+    char *leaf = strrchr(pathname, '/');
+
+    if (leaf && leaf > pathname)
+    {
+        *leaf = '\0';
+        fixcase(emulbase, pathname);
+        *leaf = '/';
+    }
+}
+
 /*-------------------------------------------------------------------------------------------*/
 
 static int inline nocase_lstat(struct emulbase *emulbase, char *file_name, struct stat *st)
@@ -371,7 +392,7 @@ static inline int nocase_mkdir(struct emulbase *emulbase, char *pathname, mode_t
 {
     int ret;
 
-    fixcase(emulbase, pathname);
+    fixcase_parent(emulbase, pathname);
     ret = emulbase->pdata.SysIFace->mkdir(pathname, mode);
     AROS_HOST_BARRIER
 
@@ -398,7 +419,7 @@ static inline int nocase_link(struct emulbase *emulbase, char *oldpath, char *ne
     int ret;
 
     fixcase(emulbase, oldpath);
-    fixcase(emulbase, newpath);
+    fixcase_parent(emulbase, newpath);
 
     ret = emulbase->pdata.SysIFace->link(oldpath, newpath);
     AROS_HOST_BARRIER
@@ -411,7 +432,7 @@ static inline int nocase_link(struct emulbase *emulbase, char *oldpath, char *ne
 static inline int nocase_symlink(struct emulbase *emulbase, char *oldpath, char *newpath)
 {
     fixcase(emulbase, oldpath);
-    fixcase(emulbase, newpath);
+    fixcase_parent(emulbase, newpath);
 
     return emulbase->pdata.SysIFace->symlink(oldpath, newpath);
 }
@@ -429,7 +450,7 @@ static inline int nocase_rename(struct emulbase *emulbase, char *oldpath, char *
     
     fixcase(emulbase, oldpath);
     if (!changecap)
-        fixcase(emulbase, newpath);
+        fixcase_parent(emulbase, newpath);
 
     /* AmigaDOS Rename does not allow overwriting */
     ret = emulbase->pdata.SysIFace->lstat(newpath, &st);
@@ -494,7 +515,15 @@ LONG DoOpen(struct emulbase *emulbase, struct filehandle *fh, LONG access, LONG 
 
     HostLib_Lock();
 
-    r = nocase_lstat(emulbase, fh->hostname, &st);
+    if (mode == MODE_NEWFILE)
+    {
+        /* A new file has the name asked for (fixcase_parent()) */
+        fixcase_parent(emulbase, fh->hostname);
+        r = emulbase->pdata.SysIFace->lstat(fh->hostname, &st);
+        AROS_HOST_BARRIER
+    }
+    else
+        r = nocase_lstat(emulbase, fh->hostname, &st);
     /* File name case is already adjusted here, so after this we can call UNIX functions directly */
 
     if (r == -1)
@@ -1311,9 +1340,19 @@ LONG DoExamineEntry(struct emulbase *emulbase, struct filehandle *fh, char *Entr
             } else
                 last = fh->volumename;
 
+            /* AxRT: a ':' of the host name is U+F03A (<dos/hostnames.h>) */
             ead->ed_Name=next;
             for(;;)
             {
+                if(*last == ':')
+                {
+                    if(next + HOSTNAME_COLON_SIZE > end)
+                        EXAMINE_RETURN(ERROR_BUFFER_OVERFLOW);
+                    CopyMem(HOSTNAME_COLON_UTF8, next, HOSTNAME_COLON_SIZE);
+                    next += HOSTNAME_COLON_SIZE;
+                    last++;
+                    continue;
+                }
                 if(next>=end)
                     EXAMINE_RETURN(ERROR_BUFFER_OVERFLOW);
                 if(!(*next++=*last++))
@@ -1455,17 +1494,21 @@ examine:
 
     DEXAM(bug("[emul] DirentryType %d\n", FIB->fib_DirEntryType));
 
-    /* fast copying of the filename */
+    /* fast copying of the filename, its ':' as U+F03A (<dos/hostnames.h>):
+       the first 107 bytes as AROS programs read the name */
     src  = dir->d_name;
     dest = &FIB->fib_FileName[1];
 
-    for (i =0; i<MAXFILENAMELENGTH-1;i++)
+    for (i = 0; i < MAXFILENAMELENGTH - 1 && *src; src++)
     {
-        if(! (*dest++=*src++) )
-        {
-            break;
-        }
+        const char *add = *src == ':' ? HOSTNAME_COLON_UTF8 : src;
+        int n = *src == ':' ? HOSTNAME_COLON_SIZE : 1;
+
+        while (n-- && i < MAXFILENAMELENGTH - 1)
+            dest[i++] = *add++;
     }
+    if (i < MAXFILENAMELENGTH - 1)
+        dest[i] = 0;
     FIB->fib_FileName[0] = i;
 
     return 0;
@@ -1532,9 +1575,16 @@ LONG DoExamineAll(struct emulbase *emulbase, struct filehandle *fh, struct ExAll
 
         DEXAM(bug("[emul] Found entry %s\n", dir->d_name));
 
-        if (eac->eac_MatchString && !MatchPatternNoCase(eac->eac_MatchString, dir->d_name)) {
-            DEXAM(bug("[emul] Entry does not match, skipping\n"));
-            continue;
+        if (eac->eac_MatchString)
+        {
+            /* the pattern is AROS text: each ':' of the host name as U+F03A */
+            char amiga[255 * HOSTNAME_COLON_SIZE + 1];
+
+            HostNameToAmiga(amiga, sizeof(amiga), dir->d_name);
+            if (!MatchPatternNoCase(eac->eac_MatchString, amiga)) {
+                DEXAM(bug("[emul] Entry does not match, skipping\n"));
+                continue;
+            }
         }
 
         error = DoExamineEntry(emulbase, fh, dir->d_name, ead, end-(STRPTR)ead, type);
@@ -1595,6 +1645,103 @@ BOOL GetRamDir(struct emulbase *emulbase, char *dir, ULONG len)
     return ok;
 }
 #endif
+
+/*
+ * A FileInfoBlock holds 107 bytes of a name (MAXFILENAMELENGTH - 1), names
+ * of the host are up to 255 bytes, and programs give back the name they got
+ * from it. A component of the path (from offset from on) of exactly that
+ * length as AROS reads it (each ':' as U+F03A, <dos/hostnames.h>) that is
+ * not on the host becomes the longer entry of its directory that starts
+ * with it, the first in the order of the directory. The path is that of the
+ * host, where makefilename() has turned each whole U+F03A back into ':'; a
+ * U+F03A cut at the end of the 107 bytes stays as its first bytes.
+ * NULL: the path stays; else a new path from the mempool.
+ */
+char *DoLongNames(struct emulbase *emulbase, char *path, int from)
+{
+    struct LibCInterface *iface = emulbase->pdata.SysIFace;
+    char *cur = path, *comp = path + from, *end;
+    struct stat st;
+
+    while (*comp)
+    {
+        int res, amigalen;
+        char keep, cut[MAXFILENAMELENGTH];
+
+        while (*comp == '/')
+            comp++;
+        if (!*comp)
+            break;
+        for (end = comp; *end && *end != '/'; end++)
+            ;
+        keep = *end;
+        *end = 0;
+        amigalen = HostNameAmigaLength(comp);
+        *end = keep;
+
+        /* a whole name after a '/' (from may lie inside a name) */
+        if (amigalen == MAXFILENAMELENGTH - 1 && comp > cur && comp[-1] == '/')
+        {
+            keep = *end;
+            *end = 0;
+            HostNameToAmiga(cut, sizeof(cut), comp);
+            HostLib_Lock();
+            res = iface->lstat(cur, &st);
+            AROS_HOST_BARRIER
+            HostLib_Unlock();
+            *end = keep;
+
+            if (res != 0)
+            {
+                char found[256];   /* a name of the host: up to 255 bytes */
+                char amiga[255 * HOSTNAME_COLON_SIZE + 1];
+                struct dirent *de;
+                DIR *dir;
+
+                found[0] = 0;
+                comp[-1] = 0;
+                HostLib_Lock();
+                dir = iface->opendir((comp - 1 == cur) ? "/" : cur);
+                AROS_HOST_BARRIER
+                comp[-1] = '/';
+                while (dir && (de = iface->readdir(dir)))
+                {
+                    AROS_HOST_BARRIER
+                    if (HostNameToAmiga(amiga, sizeof(amiga), de->d_name) > (size_t)amigalen &&
+                        !strncmp(amiga, cut, amigalen))
+                    {
+                        strcpy(found, de->d_name);
+                        break;
+                    }
+                }
+                if (dir)
+                {
+                    iface->closedir(dir);
+                    AROS_HOST_BARRIER
+                }
+                HostLib_Unlock();
+
+                if (found[0])
+                {
+                    int head = comp - cur, flen = strlen(found);
+                    char *longer = AllocVecPooled(emulbase->mempool, head + flen + strlen(end) + 1);
+
+                    if (!longer)
+                        break;
+                    CopyMem(cur, longer, head);
+                    strcpy(longer + head, found);
+                    strcpy(longer + head + flen, end);
+                    if (cur != path)
+                        FreeVecPooled(emulbase->mempool, cur);
+                    cur = longer;
+                    end = longer + head + flen;
+                }
+            }
+        }
+        comp = end;
+    }
+    return (cur != path) ? cur : NULL;
+}
 
 char *GetHomeDir(struct emulbase *emulbase, char *sp)
 {

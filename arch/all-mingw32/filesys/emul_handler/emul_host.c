@@ -1095,6 +1095,12 @@ LONG DoStatFS(struct emulbase *emulbase, char *path, struct InfoData *id)
     return Errno_w2a(err, MODE_OLDFILE);
 }
 
+/* Long names of the host: not handled on Windows */
+char *DoLongNames(struct emulbase *emulbase, char *path, int from)
+{
+    return NULL;
+}
+
 char *GetHomeDir(struct emulbase *emulbase, char *sp)
 {
     char home[260];

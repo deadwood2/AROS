@@ -18,6 +18,7 @@
 #include "x11_debug.h"
 
 #include <proto/exec.h>
+#include <dos/hostnames.h>
 
 #include <X11/Xatom.h>
 
@@ -191,7 +192,7 @@ static struct XDropFiles *drop_files(char *list, unsigned long len)
         if (line[0] && line[0] != '#' && (name = uri_to_name(line)))
         {
             names[count++] = name;
-            size += strlen(name) + 1;
+            size += sizeof("ROOT:") + HostNameAmigaLength(name + 5);
         }
     }
 
@@ -202,9 +203,13 @@ static struct XDropFiles *drop_files(char *list, unsigned long len)
         text = (char *)(files->Files + count);
         for (i = 0; i < count; i++)
         {
-            strcpy(text, names[i]);
+            /* the host path after "ROOT:", each ':' as U+F03A (<dos/hostnames.h>) */
+            size_t n = HostNameAmigaLength(names[i] + 5) + 1;
+
+            memcpy(text, names[i], 5);
+            HostNameToAmiga(text + 5, n, names[i] + 5);
             files->Files[i] = text;
-            text += strlen(text) + 1;
+            text += 5 + n;
         }
     }
 

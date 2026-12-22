@@ -9,6 +9,7 @@
 #include <stdlib.h>
 
 #include <proto/dos.h>
+#include <dos/hostnames.h>
 
 #include "internal.h"
 
@@ -161,8 +162,9 @@ LONG __shims_amiga2host(const char *func, const char *amigapath, char *hostpath)
 
     }
 
-    /* Convert path to Linux */
+    /* Convert path to Linux; U+F03A of AmigaDOS names is ':' on the host */
     strreplace(hostpath, "ROOT:","/");
+    HostNameFromAmiga(hostpath);
 
     if (SB.sb_debugpath)
         printf("<<INFO>>: %sA2H [%s] %s -> %s\n",

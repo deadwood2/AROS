@@ -5,6 +5,7 @@
 #include <proto/exec.h>
 #include <proto/dos.h>
 #include <proto/intuition.h>
+#include <dos/hostnames.h>
 
 #include <sys/stat.h>
 #include <string.h>
@@ -284,6 +285,22 @@ static VOID RunProgram(APTR sysbase, APTR _m)
     msg->arps_ProgramExited = TRUE;
 }
 
+/* "ROOT:" and an absolute host path, its ':' as U+F03A (<dos/hostnames.h>),
+   then tail; malloc() */
+static char *root_path(const char *host, const char *tail)
+{
+    size_t size = sizeof("ROOT:") + HostNameAmigaLength(host + 1) + strlen(tail);
+    char *path = malloc(size);
+
+    if (path)
+    {
+        strcpy(path, "ROOT:");
+        HostNameToAmiga(path + 5, size - 5, host + 1);
+        strcat(path, tail);
+    }
+    return path;
+}
+
 __attribute__((visibility("default"))) int __kick_start(int __version, __kick_start_arg_t *arg)
 {
     /* This thread is not a Process/Task. Restrictions apply. */
@@ -326,18 +343,13 @@ __attribute__((visibility("default"))) int __kick_start(int __version, __kick_st
 
     /* Current directory */
     getcwd(_t, PATH_MAX);
-    msg.arps_CurrentDir         = calloc(strlen(_t) + 6, 1);
-    strcat(msg.arps_CurrentDir, "ROOT:");
-    strcat(msg.arps_CurrentDir, _t + 1);
-    strcat(msg.arps_CurrentDir, "/");
+    msg.arps_CurrentDir         = root_path(_t, "/");
     printf("<<INFO>>: CURRENT_DIR : %s\n", msg.arps_CurrentDir);
 
     /* Program directory and executable name */
     ret = readlink("/proc/self/exe", _t, PATH_MAX);
     _t[ret] = 0;
-    msg.arps_ProgramDir         = calloc(strlen(_t) + 6, 1);
-    strcat(msg.arps_ProgramDir, "ROOT:");
-    strcat(msg.arps_ProgramDir, _t + 1);
+    msg.arps_ProgramDir         = root_path(_t, "");
     _p = strrchr(msg.arps_ProgramDir, '/');
     *(_p + 1) = 0;
     printf("<<INFO>>: PROGRAM DIR : %s\n", msg.arps_ProgramDir);
@@ -511,9 +523,6 @@ __attribute__((visibility("default"))) void __set_runtime_env(int __version, __s
     __shims_init_jumptables();
 
     RUNTIME_ROOT    = malloc(_size);
-    AXRTSYS         = malloc(_size);
-    USERSYS         = malloc(_size);
-    USERHOME        = malloc(_size);
 
     printf("<<INFO>>: AxRT %d.%d\n", RT_GET_VERSION(RT_VER), RT_GET_REVISION(RT_VER));
 
@@ -570,17 +579,13 @@ __attribute__((visibility("default"))) void __set_runtime_env(int __version, __s
         strcat(__usersys, "/USERSYS/");
     }
 
-    strcpy(AXRTSYS, "ROOT:");
-    strcat(AXRTSYS, RUNTIME_ROOT + 1);
-    strcpy(USERSYS, "ROOT:");
-    strcat(USERSYS, __usersys + 1);
+    AXRTSYS = root_path(RUNTIME_ROOT, "");
+    USERSYS = root_path(__usersys, "");
 
     /* Get users's home directory */
 
     pw = getpwuid(getuid());
-    strcpy(USERHOME, "ROOT:");
-    strcat(USERHOME, pw->pw_dir + 1);
-    strcat(USERHOME, "/");
+    USERHOME = root_path(pw->pw_dir, "/");
 
 
     /* Summary */

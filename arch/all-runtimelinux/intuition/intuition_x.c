@@ -15,6 +15,7 @@
 
 #include <intuition/intuition.h>
 #include <graphics/utf8text.h>
+#include <dos/hostnames.h>
 
 #include "intuition_intern.h"
 #include "intuition_x.h"
@@ -1020,10 +1021,11 @@ VOID OpenScreenBarXWindow(struct BitMap *screenBitmap, struct BitMap **barBitMap
 
 /* Window title for the window manager and the panel: WM_NAME as a STRING
    (ISO 8859-1, the charset of Intuition titles) and _NET_WM_NAME with the
-   same text in UTF-8, which EWMH panels read first. No title removes both. */
+   same text in UTF-8, which EWMH panels read first. No title removes both.
+   U+F03A, a ':' of a host name (<dos/hostnames.h>), is ':' there. */
 static VOID storewindowtitle(Display *xd, Window xw, CONST_STRPTR title)
 {
-    unsigned char utf8[512];
+    unsigned char utf8[512], shown[512];
     int n = 0;
 
     if (!title)
@@ -1033,8 +1035,14 @@ static VOID storewindowtitle(Display *xd, Window xw, CONST_STRPTR title)
         return;
     }
 
-    XStoreName(xd, xw, (const char *)title);
     size_t length = strlen(title);
+    if (length < sizeof(shown) && strstr((const char *)title, HOSTNAME_COLON_UTF8))
+    {
+        memcpy(shown, title, length + 1);
+        length = HostNameFromAmiga((char *)shown);
+        title = shown;
+    }
+    XStoreName(xd, xw, (const char *)title);
     if (UTF8Multibyte(title, length))
     {
         XChangeProperty(xd, xw, atoms[ATOM__NET_WM_NAME], atoms[ATOM_UTF8_STRING],

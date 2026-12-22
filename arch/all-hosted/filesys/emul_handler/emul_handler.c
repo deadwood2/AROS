@@ -35,6 +35,8 @@
 #include <proto/dos.h>
 #include <proto/expansion.h>
 
+#include <dos/hostnames.h>
+
 #include "emul_intern.h"
 
 #include <limits.h>
@@ -101,9 +103,13 @@ static LONG makefilename(struct emulbase *emulbase, char **dest, char **part, st
     /*
      * dos.library will give us whatever the user typed. It won't strip away device prefix.
      * Here we have to do it ourselves.
+     * AxRT: Lock() and Open() give the name after the volume, the other
+     * calls the whole name. The first ':' ends the volume (as
+     * GetDeviceProc() reads it) when no '/' comes before it, since the name
+     * of a volume has none; any other ':' belongs to a name of the host.
      */
-    c = strrchr(filename, ':');
-    if (c)
+    c = strchr(filename, ':');
+    if (c && !memchr(filename, '/', c - filename))
         filename = c + 1;
 
     ret = validate(filename);
@@ -141,6 +147,21 @@ static LONG makefilename(struct emulbase *emulbase, char **dest, char **part, st
             *dest = NULL;
             ret = ERROR_OBJECT_NOT_FOUND;
         } else {
+            /* AxRT: U+F03A of the AROS name is ':' of the host name */
+            HostNameFromAmiga(c);
+            /* AxRT: names cut in a FileInfoBlock back to their length (from
+               the start of the AROS part: shrink() may have taken names of
+               the directory away) */
+            IPTR off = c - *dest;
+            char *longer = DoLongNames(emulbase, *dest, off);
+
+            if (longer)
+            {
+                FreeVecPooled(emulbase->mempool, *dest);
+                *dest = longer;
+                c = *dest + off;
+            }
+
             DFNAME(bug("[emul] resulting host filename: \"%s\"\n", *dest));
             if (part) {
                 *part = c;
@@ -336,10 +357,10 @@ const ULONG sizes[] = {
 static SIPTR examine(struct emulbase *emulbase, struct filehandle *fh,
              struct FileInfoBlock *fib)
 {
-    /* AxRT: room for a whole host name (up to 255 bytes); the FileInfoBlock
-       gets its first 107 characters */
+    /* AxRT: room for a whole host name (up to 255 bytes, each ':' of it
+       U+F03A); the FileInfoBlock gets its first 107 bytes */
     UBYTE buff[sizeof(struct ExAllData) +
-               256 + 1 +
+               255 * HOSTNAME_COLON_SIZE + 1 +
                sizeof(fib->fib_Comment) + 1];
     struct ExAllData *ead = (APTR)&buff[0];
     SIPTR err;
@@ -481,6 +502,10 @@ static LONG host_link_target(struct emulbase *emulbase, struct filehandle *fh,
         if (!*result)
             return ERROR_NO_FREE_STORE;
         strcpy(*result, ref);
+        /* A relative target is a path of the host; a path on another volume
+           stays as AROS programs read it (read_softlink()) */
+        if (!colon)
+            HostNameFromAmiga(*result);
         return 0;
     }
 
@@ -504,6 +529,8 @@ static LONG host_link_target(struct emulbase *emulbase, struct filehandle *fh,
     }
     if (!*suffix)
         strcpy(suffix, "/");
+    /* The path within the volume is a path of the host */
+    HostNameFromAmiga(suffix);
     return 0;
 }
 
@@ -616,7 +643,7 @@ static LONG read_softlink(struct emulbase *emulbase, struct filehandle *fh, CONS
                 targetlen = collapse_host_slashes(buffer);
             DLINK(bug("read_softlink: buffer after DoReadLink %s\n", buffer));
 
-            const char *vol = NULL, *rest = NULL;
+            const char *vol = NULL, *rest = NULL, *colon = strchr((char *)buffer, ':');
 
             /* An absolute host target under the host directory of the volume
                ("/" for the root volume): "<volume>:" and the rest of it.
@@ -642,7 +669,7 @@ static LONG read_softlink(struct emulbase *emulbase, struct filehandle *fh, CONS
 
                 while (*rest == '/')
                     rest++;
-                len = strlen(vol) + 1 + strlen(rest);
+                len = strlen(vol) + 1 + HostNameAmigaLength(rest);
                 if (len >= *size)
                     *size = -2;
                 else
@@ -653,7 +680,7 @@ static LONG read_softlink(struct emulbase *emulbase, struct filehandle *fh, CONS
                     {
                         strcpy(target, vol);
                         strcat(target, ":");
-                        strcat(target, rest);
+                        HostNameToAmiga(target + strlen(target), len + 1 - strlen(target), rest);
                         strcpy(buffer, target);
                         *size = len;
                         FreeVecPooled(emulbase->mempool, target);
@@ -662,25 +689,29 @@ static LONG read_softlink(struct emulbase *emulbase, struct filehandle *fh, CONS
                         ret = ERROR_NO_FREE_STORE;
                 }
             }
-            else if (strchr(buffer, ':') == NULL)
+            /* A relative path of the host, its ':' as in names; "<volume>:path"
+               (no '/' before the ':') is a link to another volume that an AROS
+               program made (host_link_target()) */
+            else if (!colon || memchr(buffer, '/', colon - (char *)buffer))
             {
                 STRPTR source = FilePart(ln);
+                int amigalen = HostNameAmigaLength(buffer);
 
                 /* strip file part of link */
                 *source = '\0';
-                if (strlen(ln) + targetlen >= *size)
+                if (strlen(ln) + amigalen >= *size)
                 {
-                    DLINK(bug("read_softlink: buffer too small %d>=%u\n", strlen(ln) + targetlen, *size));
+                    DLINK(bug("read_softlink: buffer too small %d>=%u\n", strlen(ln) + amigalen, *size));
                     /* Buffer was too small */
                     *size = -2;
                 }
                 else
                 {
                     /* copy buffer to create resolved link path in it */
-                    char* target = AllocVecPooled(emulbase->mempool, targetlen+1);
+                    char* target = AllocVecPooled(emulbase->mempool, amigalen + 1);
                     if (target)
                     {
-                        strcpy(target, buffer);
+                        HostNameToAmiga(target, amigalen + 1, buffer);
                         if (shrink(target))
                         {
                             strcpy(buffer, ln);
@@ -1187,7 +1218,7 @@ static LONG notify_add(struct filehandle *fhv, struct NotifyRequest *nr, SIPTR *
     {
         if (host[strlen(host) - 1] != '/')
             strcat(host, "/");
-        strcat(host, rel);
+        HostNameFromAmiga(strcat(host, rel) + strlen(fhv->hostname));
     }
     while (strlen(host) > 1 && host[strlen(host) - 1] == '/')
         host[strlen(host) - 1] = 0;

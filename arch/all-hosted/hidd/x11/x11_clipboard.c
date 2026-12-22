@@ -11,6 +11,7 @@
 #include <X11/Xatom.h>
 
 #include <string.h>
+#include <dos/hostnames.h>
 
 #include "x11_types.h"
 #include "x11.h"
@@ -127,10 +128,13 @@ VOID x11clipboard_handle_commands(struct x11_staticdata *xsd)
 
             D(bug("X11CLIPBOARD: handle_commands: WRITE\n"));
             
-            newbuffer = AllocVec(size, MEMF_ANY);
+            newbuffer = AllocVec(size + 1, MEMF_ANY);
             if (newbuffer)
             {
-                memcpy(newbuffer, srcbuffer, size);
+                memcpy(newbuffer, srcbuffer, size + 1);
+                /* AxRT: U+F03A, a ':' of a host name (<dos/hostnames.h>),
+                   is ':' for the programs of the host */
+                size = HostNameFromAmiga((char *)newbuffer);
                 
             FreeVec(xsd->hostclipboard_writebuffer);
                 

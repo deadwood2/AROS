@@ -7,6 +7,7 @@
 #include <aros/debug.h>
 
 #include <proto/dos.h>
+#include <dos/hostnames.h>
 
 #include <stdlib.h>
 #include <string.h>
@@ -73,6 +74,7 @@ BPTR InternalLoadSeg_ELF_DYN
 
     /* FIXME: Won't work with volumes other than ROOT */
     strreplace(path, "ROOT:", "/");
+    HostNameFromAmiga(path);
     D(bug("%s", path));
 
     __so_handle = dlopen(path, RTLD_LAZY);
