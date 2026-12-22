@@ -905,7 +905,7 @@ static IPTR windecor_draw_winborder(Class *cl, Object *obj, struct wdpDrawWinBor
     struct NewImage        *ni = NULL;
     UWORD                  *pens = msg->wdp_Dri->dri_Pens;
     ULONG                   bc, color, s_col, e_col, arc;
-    UWORD                   bl, bt, br, bb, ww, wh;
+    LONG                    bl, bt, br, bb, ww, wh;
     LONG    pen = -1;
 
     D(bug("[Decoration:Win] %s(0x%p)\n", __func__, obj);)
@@ -929,6 +929,11 @@ static IPTR windecor_draw_winborder(Class *cl, Object *obj, struct wdpDrawWinBor
     br = window->BorderRight;
     ww = window->Width;
     wh = window->Height;
+
+    /* An intermediate resize can leave the window smaller than its frame.
+       Wait for drawable geometry before sampling the border images. */
+    if (ww < 2 || wh < 2 || ww <= bl + br || wh <= bt + bb)
+        return TRUE;
 
     color = 0x00cccccc;
 
