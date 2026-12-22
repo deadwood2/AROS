@@ -1,0 +1,66 @@
+#!/bin/sh
+# commit-msg: the subject in the style of this repository,
+# "component: description", and no attribution lines.
+#
+# Enable it once per clone: git config core.hooksPath .githooks
+set -eu
+
+commit_msg_file="$1"
+
+# Normalize problematic UTF-8 punctuation in the commit message itself.
+# Use byte sequences so this works even when Perl does not decode input
+# as UTF-8 by default.
+perl -i -pe 's/\xC2\xA0/ /g; s/\xE2\x80[\x98\x99]/\x27/g; s/\xE2\x80[\x9C\x9D]/\x22/g; s/\xE2\x80[\x93\x94]/-/g; s/\xE2\x86\x92/->/g; s/\xE2\x80\xA6/.../g' "$commit_msg_file"
+
+# No attribution: "Co-authored-by:" trailers, lines that start with
+# "Generated with", "Assisted by" and the like, and lines that start with the
+# robot emoji (U+1F916).
+robot=$(printf '\360\237\244\226')
+attribution="^[[:space:]]*($robot|(co[[:space:]_-]*authored|assisted|generated|written|created|made)[[:space:]_-]*(by|with)([[:space:]]|:|\$))"
+if LC_ALL=C grep -Eiq "$attribution" "$commit_msg_file"; then
+    LC_ALL=C sed -E -i "/$attribution/Id" "$commit_msg_file"
+    echo "commit-msg: removed attribution lines"
+fi
+# and no blank lines left at the end
+perl -0 -i -pe 's/\n\s*\z/\n/' "$commit_msg_file"
+
+first_line="$(sed -n '1p' "$commit_msg_file")"
+
+# Messages that git writes itself: merges, reverts, and the fixup!/squash!
+# commits of an autosquash rebase, whose subject must follow the rules too.
+case "$first_line" in
+"Merge branch "* | "Merge remote-tracking branch "* | "Merge tag "* | "Merge commit "* | "Revert \""*)
+    exit 0
+    ;;
+"fixup! "* | "squash! "* | "amend! "*)
+    first_line="${first_line#*! }"
+    ;;
+esac
+
+# component: description
+# The component names the part of the tree (intuition, emul-handler,
+# gfx.hidd, usb/poseidon, BoingIconBar): letters, digits and . _ / + -.
+pattern='^[A-Za-z0-9][A-Za-z0-9._/+-]*: [^ ].+$'
+conventional='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\(.*\))?!?: '
+
+if ! printf '%s\n' "$first_line" | grep -Eq "$pattern" ||
+    printf '%s\n' "$first_line" | grep -Eq "$conventional"; then
+    echo "ERROR: Invalid commit message format."
+    echo "Expected: component: description"
+    echo "The component names the part of the tree, not the kind of change"
+    echo "(no feat:, fix:, docs: or type(scope):)."
+    echo "Examples:"
+    echo "  intuition: show the size of a resize outline in the window title"
+    echo "  emul-handler: handle 255-byte host names in examine()"
+    exit 1
+fi
+
+# Keep subject line reasonably short.
+subject_len="$(printf '%s' "$first_line" | wc -c | tr -d ' ')"
+if [ "$subject_len" -gt 100 ]; then
+    echo "ERROR: Commit subject is too long ($subject_len > 100)."
+    echo "Please keep first line at 100 chars or less."
+    exit 1
+fi
+
+exit 0
