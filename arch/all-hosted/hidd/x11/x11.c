@@ -881,6 +881,8 @@ VOID x11task_entry(struct x11task_params *xtpparam)
         } /* while (events from X)  */
         } /* if (readxevents) */
 
+        x11clipboard_check_owner(xsd, sigs);
+
     } /* Forever */
 
     /* Also try to free window node list ? */

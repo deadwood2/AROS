@@ -68,6 +68,32 @@ STATIC VOID reply_async_request(struct x11_staticdata *xsd, void *primary_retval
 
 /****************************************************************************************/
 
+/* An owner that exits after SelectionRequest cannot send SelectionNotify
+   or the final INCR chunk. Check only outstanding reads, twice a second
+   at 50 Hz. A slow owner can still finish its transfer. */
+VOID x11clipboard_check_owner(struct x11_staticdata *xsd, ULONG sigs)
+{
+    Window owner;
+
+    if (!(sigs & SIGBREAKF_CTRL_D) || !xsd->hostclipboardmsg || ++xsd->hostclipboard_ticks < 25)
+        return;
+    xsd->hostclipboard_ticks = 0;
+    LOCK_X11
+    owner = XCALL(XGetSelectionOwner, xsd->display, xsd->clipboard_atom);
+    UNLOCK_X11
+    if (owner != None && owner == xsd->hostclipboard_owner)
+        return;
+
+    if (xsd->hostclipboard_readstate == HOSTCLIPBOARDSTATE_READ_INCR)
+    {
+        listen_for_xevent(xsd, PropertyChangeMask, FALSE);
+        FreeVec(xsd->hostclipboard_incrbuffer);
+        xsd->hostclipboard_incrbuffer = NULL;
+        xsd->hostclipboard_incrbuffer_size = 0;
+    }
+    reply_async_request(xsd, NULL, FALSE);
+}
+
 ULONG x11clipboard_init(struct x11_staticdata *xsd)
 {
     ULONG hostclipboardmask = 0;
@@ -107,6 +133,8 @@ VOID x11clipboard_handle_commands(struct x11_staticdata *xsd)
             if ((xsd->hostclipboard_readstate == HOSTCLIPBOARDSTATE_IDLE))
             {
                 LOCK_X11
+                xsd->hostclipboard_ticks = 0;
+                xsd->hostclipboard_owner = XCALL(XGetSelectionOwner, xsd->display, xsd->clipboard_atom);
                 XCALL(XConvertSelection, xsd->display,
                                   xsd->clipboard_atom,
                                   xsd->utf8_string_atom,

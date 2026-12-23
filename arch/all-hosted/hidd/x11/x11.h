@@ -230,6 +230,8 @@ struct x11_staticdata
     Window    	    	        hostclipboard_writerequest_window;
     Atom    	    	        hostclipboard_writerequest_property;
     ULONG   	    	        hostclipboard_write_chunks;
+    Window                      hostclipboard_owner;
+    ULONG                       hostclipboard_ticks;
 };
 
 #define OPTION_FULLSCREEN       (1 << 0)
@@ -301,6 +303,7 @@ VOID free_mouseclass	( struct x11_staticdata * );
 
 ULONG x11clipboard_init(struct x11_staticdata *);
 VOID  x11clipboard_handle_commands(struct x11_staticdata *);
+VOID  x11clipboard_check_owner(struct x11_staticdata *, ULONG);
 BOOL  x11clipboard_want_event(XEvent *);
 VOID  x11clipboard_handle_event(struct x11_staticdata *, XEvent *);
 

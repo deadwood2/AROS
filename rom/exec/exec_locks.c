@@ -685,7 +685,7 @@ static const char *forbid_taskname(void)
     return (t && t->tc_Node.ln_Name) ? t->tc_Node.ln_Name : "(no task)";
 }
 
-/* A waiter for the Forbid() lock, on its own stack */
+/* One waiter per host thread. Only the outermost Forbid() queues. */
 struct forbid_waiter
 {
     struct forbid_waiter *next;
@@ -718,7 +718,10 @@ static void forbid_take(APTR caller)
     else
     {
         struct Task *me_task = GET_THIS_TASK;
-        struct forbid_waiter me, **pos;
+        /* Permit() on another thread signals this condition. Keep it
+           outside stack space reused by the caller after hand-off. */
+        static __thread struct forbid_waiter me = { .cond = PTHREAD_COND_INITIALIZER };
+        struct forbid_waiter **pos;
         UQUAD start = 0, waited;
         BOOL reported = FALSE;
 
@@ -727,7 +730,6 @@ static void forbid_take(APTR caller)
         me.task = me_task;
         me.tid = forbid_thread_id();
         me.granted = FALSE;
-        pthread_cond_init(&me.cond, NULL);
         for (pos = &forbid_waiters; *pos && (*pos)->pri >= me.pri; pos = &(*pos)->next)
             ;
         me.next = *pos;
@@ -757,7 +759,6 @@ static void forbid_take(APTR caller)
             }
         }
         pthread_mutex_unlock(&forbid_qlock);
-        pthread_cond_destroy(&me.cond);
 
         if (ms >= 0)
         {
@@ -800,9 +801,8 @@ static void forbid_give(void)
     forbid_holder_task = NULL;
     forbid_holder_tid = 0;
 
-    /* Hand the lock straight to the first waiter. The signal goes out with
-       forbid_qlock held: the waiter owns the node and frees it as soon as it
-       sees granted. */
+    /* Signal under forbid_qlock. Once the waiter sees granted it can
+       reuse the node for another acquisition or leave the thread. */
     pthread_mutex_lock(&forbid_qlock);
     if ((next = forbid_waiters))
     {

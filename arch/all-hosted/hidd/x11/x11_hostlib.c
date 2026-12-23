@@ -135,13 +135,10 @@ static const char *x11_func_names[] = {
     , "XSynchronize"
 #endif
     ,"XInitThreads"
+    ,"XGetSelectionOwner"
 };
 
-#if DEBUG_X11_SYNCHRON
-#define X11_NUM_FUNCS (93)
-#else
-#define X11_NUM_FUNCS (92)
-#endif
+#define X11_NUM_FUNCS (sizeof(x11_func_names) / sizeof(x11_func_names[0]))
 
 
 static const char *x11ov_func_names[] = {

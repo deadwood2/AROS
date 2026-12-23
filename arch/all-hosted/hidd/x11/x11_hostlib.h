@@ -113,6 +113,7 @@ struct x11_func {
     void (*XSynchronize)(Display *, Bool );
 #endif
     Status (*XInitThreads)();
+    Window (*XGetSelectionOwner) ( Display* , Atom );
 };
 
 #ifndef HAVE_XF86VMODE_H
