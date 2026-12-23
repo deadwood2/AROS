@@ -5,11 +5,19 @@
 #include <graphics/text.h>
 #include <utility/tagitem.h>
 
-/* On AxRT, counts and positions in a UTF-8 RastPort are still byte offsets. */
+/* AxRT text is UTF-8: InitRastPort() sets the flag. Counts and positions
+   stay byte offsets, and a byte that belongs to no complete sequence is one
+   character, shown as U+FFFD. */
 #define RPF_UTF8 (1U << 15)
 
-/* TextFontExtension tag pointing to the font's 256 native Unicode values. */
+/* TextFontExtension tag pointing to the Unicode values of the font's 256
+   glyphs. Text with the flag above draws those characters from the font. */
 #define TA_AxRTCodePage (TAG_USER + 0x41585401)
+/* TextFontExtension tag naming the font's family, which draws the other
+   characters; diskfont takes it from the .otag tag OT_AxRTFamily (indirect,
+   the family Fontconfig knows the font file by) */
+#define TA_AxRTFamily (TAG_USER + 0x41585402)
+#define OT_AxRTFamily (TAG_USER + 0x41588001)
 
 static inline ULONG UTF8Sequence(const char *text, ULONG size)
 {
@@ -33,85 +41,51 @@ static inline ULONG UTF8Sequence(const char *text, ULONG size)
     return n;
 }
 
-/* Legacy strings and Linux names containing invalid byte sequences can
-   continue to use the caller's existing single-byte font. */
-static inline BOOL UTF8Multibyte(const char *text, ULONG size)
+/* Bytes of the character at text: a complete sequence, or one byte that
+   belongs to none. 0 only when size is 0. */
+static inline ULONG UTF8Char(const char *text, ULONG size)
 {
-    BOOL multibyte = FALSE;
-    ULONG n;
+    ULONG n = UTF8Sequence(text, size);
 
-    while (size)
-    {
-        if (!(n = UTF8Sequence(text, size)))
-            return FALSE;
-        if (n > 1)
-            multibyte = TRUE;
-        text += n;
-        size -= n;
-    }
-    return multibyte;
+    return n || !size ? n : 1;
 }
 
-/* Every byte belongs to a complete UTF-8 sequence (plain ASCII included). */
-static inline BOOL UTF8Valid(const char *text, ULONG size)
+/* Start of the character that holds byte offset pos of text */
+static inline ULONG UTF8Start(const char *text, ULONG size, ULONG pos)
 {
-    ULONG n;
+    ULONG start = 0, next;
 
-    while (size)
-    {
-        if (!(n = UTF8Sequence(text, size)))
-            return FALSE;
-        text += n;
-        size -= n;
-    }
-    return TRUE;
+    while (start < pos && start < size && (next = start + UTF8Char(text + start, size - start)) <= pos)
+        start = next;
+    return start;
 }
 
-/* Start of the character before byte offset pos of valid UTF-8 text. */
+/* Bytes of text cut at size, less the start of a sequence that the cut split */
+static inline ULONG UTF8Cut(const char *text, ULONG size)
+{
+    const UBYTE *s = (const UBYTE *)text;
+    ULONG lead = size;
+
+    while (lead > 0 && size - lead < 3 && (s[lead - 1] & 0xc0) == 0x80)
+        --lead;
+    if (lead > 0 && s[lead - 1] >= 0xc2 && s[lead - 1] <= 0xf4 &&
+        size - lead + 1 < (s[lead - 1] < 0xe0 ? 2U : s[lead - 1] < 0xf0 ? 3U : 4U))
+        return lead - 1;
+    return size;
+}
+
+/* Start of the character that ends at byte offset pos, which is a character
+   boundary of text (bad bytes count as characters, as in UTF8Char()) */
 static inline ULONG UTF8Previous(const char *text, ULONG pos)
 {
+    ULONG lead;
+
     if (!pos)
         return 0;
-    for (--pos; pos && ((UBYTE)text[pos] & 0xc0) == 0x80; --pos)
+    for (lead = pos - 1; lead > 0 && pos - lead < 4 && ((UBYTE)text[lead] & 0xc0) == 0x80; --lead)
         ;
-    return pos;
-}
-
-/* The UTF-8 bytes of a character typed as one byte of the font's code page
-   (TA_AxRTCodePage; Latin-1 for a font without one). Returns the number of
-   bytes written to out (1 to 3), or 0 when the byte has no character. */
-static inline ULONG UTF8FromNative(const struct TextFont *font, UBYTE byte, char *out)
-{
-    ULONG ch = byte;
-
-    if (font && (font->tf_Style & FSF_TAGGED))
-    {
-        const struct TextFontExtension *ext = (const struct TextFontExtension *)font->tf_Extension;
-        const struct TagItem *item;
-
-        for (item = ext && ext->tfe_BackPtr == font ? ext->tfe_Tags : NULL; item && item->ti_Tag != TAG_DONE; ++item)
-            if (item->ti_Tag == TA_AxRTCodePage)
-            {
-                ch = ((const UWORD *)item->ti_Data)[byte];
-                break;
-            }
-    }
-    if (!ch)
-        return 0;
-    if (ch < 0x80)
-    {
-        out[0] = (char)ch;
-        return 1;
-    }
-    if (ch < 0x800)
-    {
-        out[0] = (char)(0xc0 | (ch >> 6));
-        out[1] = (char)(0x80 | (ch & 0x3f));
-        return 2;
-    }
-    out[0] = (char)(0xe0 | (ch >> 12));
-    out[1] = (char)(0x80 | ((ch >> 6) & 0x3f));
-    out[2] = (char)(0x80 | (ch & 0x3f));
-    return 3;
+    if (lead < pos - 1 && UTF8Sequence(text + lead, pos - lead) == pos - lead)
+        return lead;
+    return pos - 1;
 }
 #endif

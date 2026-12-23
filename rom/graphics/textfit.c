@@ -4,10 +4,7 @@
     Desc: Tell how many characters will fit into a box.
 */
 #include "graphics_intern.h"
-#include <graphics/utf8text.h>
-
-ULONG utf8_fit(struct RastPort *, const char *, ULONG, struct TextExtent *,
-               const struct TextExtent *, int, ULONG, ULONG, struct GfxBase *);
+#include "utf8text_intern.h"
 
 /*****************************************************************************
 
@@ -71,7 +68,7 @@ ULONG utf8_fit(struct RastPort *, const char *, ULONG, struct TextExtent *,
 {
     AROS_LIBFUNC_INIT
 
-    if (rp->Flags & RPF_UTF8)
+    if (utf8_fit_text(rp, (const char *)string, strLen, strDirection))
         return utf8_fit(rp, string, strLen, textExtent, constrainingExtent, strDirection,
                         constrainingBitWidth, constrainingBitHeight, GfxBase);
 

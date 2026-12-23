@@ -143,6 +143,9 @@ VOID X11Kbd__Hidd_Kbd_X11__HandleEvent(OOP_Class *cl, OOP_Object *o, struct pHid
     data = OOP_INST_DATA(cl, o);
     xk = &(msg->event->xkey);
 
+    if (msg->event->type == KeyPress)
+        x11keymap_select(XSD(cl), xk->state);
+
     keycode = xkey2hidd(xk, XSD(cl));
     if (keycode == (UWORD)-1) {
         D(bug("[X11:Kbd] %s: unknown key!r - returning\n", __func__));
@@ -213,7 +216,11 @@ WORD xkey2hidd (XKeyEvent *xk, struct x11_staticdata *xsd)
         
         return result;
     }
-    
+
+    /* AxRT: the main block by position, for the keymap of the X layout */
+    if ((result = x11keymap_rawkey(xk->keycode)) != -1)
+        return result;
+
     LOCK_X11
     xk->state = 0;
     D(count =) XCALL(XLookupString, xk, buffer, 10, &ks, NULL);

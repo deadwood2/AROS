@@ -6,6 +6,7 @@
 #include <exec/types.h>
 #include <aros/libcall.h>
 #include "intern.h"
+#include "utf8compare.h"
 
 /*****************************************************************************
 
@@ -48,17 +49,9 @@
 *****************************************************************************/
 {
     AROS_LIBFUNC_INIT
-    UBYTE c1, c2;
 
-    /* Loop as long as the strings are identical and valid. */
-    do
-    {
-        /* Get characters, convert them to lower case. */
-        c1=ToLower(*string1++);
-        c2=ToLower(*string2++);
-    }while(c1==c2&&c1);
+    /* AxRT: UTF-8 characters, see utf8compare.c */
+    return utf8_compare(string1, string2, -1);
 
-    /* Get result. */
-    return (LONG)c1-(LONG)c2;
     AROS_LIBFUNC_EXIT
 } /* Stricmp */

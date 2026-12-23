@@ -1055,7 +1055,7 @@ char HandlePropertyNotify(const XPropertyEvent *event)
 
          status = JXGetWindowProperty(display, rootWindow,
                                     atoms[ATOM_IWM_SCREEN_TITLE], 0, 1024, False,
-                                    XA_STRING, &realType,
+                                    atoms[ATOM_UTF8_STRING], &realType,
                                     &realFormat, &count, &extra, &name);
          if(status == Success && realFormat != 0) {
             char *p = malloc(count + 1);

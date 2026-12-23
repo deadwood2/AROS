@@ -229,9 +229,15 @@ struct x11_staticdata
     ULONG   	    	        hostclipboard_writebuffer_size;
     Window    	    	        hostclipboard_writerequest_window;
     Atom    	    	        hostclipboard_writerequest_property;
-    ULONG   	    	        hostclipboard_write_chunks;
     Window                      hostclipboard_owner;
     ULONG                       hostclipboard_ticks;
+
+    /* AxRT: the default keymaps from the X layout's groups (x11_keymap.c);
+       keymapgroup is 1 + the group of the default one, 0 before the first */
+    struct Library             *keymapbase;
+    struct KeyMap              *basekeymap;
+    struct KeyMap              *keymaps[4];
+    int                         keymapgroup;
 };
 
 #define OPTION_FULLSCREEN       (1 << 0)
@@ -314,6 +320,10 @@ ULONG x11hotkeys_init(struct x11_staticdata *);
 VOID  x11hotkeys_handle_signals(struct x11_staticdata *);
 VOID  x11hotkeys_mapping_changed(struct x11_staticdata *);
 BOOL  x11hotkeys_handle_event(struct x11_staticdata *, XEvent *);
+
+WORD  x11keymap_rawkey(unsigned int keycode);
+VOID  x11keymap_select(struct x11_staticdata *, unsigned int state);
+VOID  x11keymap_mapping_changed(struct x11_staticdata *);
 
 int X11_Init(struct x11_staticdata *xsd);
 

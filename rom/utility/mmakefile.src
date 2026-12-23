@@ -1,7 +1,7 @@
 
 include $(SRCDIR)/config/aros.cfg
 
-FILES	  := getnamespace intfindnamedobj
+FILES	  := getnamespace intfindnamedobj utf8compare
 FUNCTIONS := \
 	addnamedobject \
 	allocatetagitems \
@@ -48,10 +48,11 @@ FUNCTIONS := \
 	unpackstructuretags \
 	vsnprintf
 
+USER_INCLUDES := $(shell pkg-config --cflags glib-2.0)
 USER_CPPFLAGS := \
                -DNO_INLINE_STDARG \
                -DUSE_EXEC_DEBUG
-USER_LDFLAGS := -noclibs -lstdc.static
+USER_LDFLAGS := -noclibs -lstdc.static $(shell pkg-config --libs glib-2.0)
 
 #MM kernel-utility : kernel-utility-$(ARCH)-$(CPU)
 #MM kernel-utility-linklib : kernel-utility-$(ARCH)-$(CPU)

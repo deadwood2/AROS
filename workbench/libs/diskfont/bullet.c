@@ -495,7 +495,7 @@ static BOOL OTAG_GetAAGlyphMaps(struct GlyphEngine *ge,
 /****************************************************************************************/
 
 struct AADiskFontHeader *OTAG_AllocFontStruct(STRPTR name, UWORD numchars, LONG gfxwidth,
-                                              LONG fontheight, BOOL has_codepage, struct DiskfontBase *DiskfontBase)
+                                              LONG fontheight, ULONG extra, struct DiskfontBase *DiskfontBase)
 {
     struct AADiskFontHeader *dfh;
     APTR                     charkern;
@@ -506,8 +506,7 @@ struct AADiskFontHeader *OTAG_AllocFontStruct(STRPTR name, UWORD numchars, LONG 
     BOOL                     ok = FALSE;
 
     dfh = prevsegment = AllocSegment(prevsegment,
-                                     sizeof(*dfh) + sizeof(struct TagItem) * 5 +
-                                         (has_codepage ? 256 * sizeof(UWORD) : 0),
+                                     sizeof(*dfh) + sizeof(struct TagItem) * 6 + extra,
                                      MEMF_ANY | MEMF_CLEAR,
                                      DiskfontBase);
 
@@ -900,6 +899,34 @@ static VOID OTAG_MakeAAData(struct GlyphMap **gm, struct ColorTextFont *tf,
 
 /****************************************************************************************/
 
+/* AxRT: the bytes the Unicode values of the glyphs and the family take
+   after the tags of the font */
+static ULONG font_tag_bytes(const UWORD *codepage, CONST_STRPTR family)
+{
+    return (codepage ? 256 * sizeof(UWORD) : 0) + (family ? strlen(family) + 1 : 0);
+}
+
+/* AxRT: their tags from tags[end] on, the data after the six tags of
+   OTAG_AllocFontStruct(); returns the next free tag */
+static unsigned int font_tags(struct TagItem *tags, unsigned int end, const UWORD *codepage,
+                              CONST_STRPTR family)
+{
+    UBYTE *data = (UBYTE *)(tags + 6);
+
+    if (codepage)
+    {
+        CopyMem((APTR)codepage, data, 256 * sizeof(UWORD));
+        tags[end++] = (struct TagItem){TA_AxRTCodePage, (IPTR)data};
+        data += 256 * sizeof(UWORD);
+    }
+    if (family)
+    {
+        strcpy((char *)data, family);
+        tags[end++] = (struct TagItem){TA_AxRTFamily, (IPTR)data};
+    }
+    return end;
+}
+
 struct TextFont *OTAG_ReadOutlineFont(struct TTextAttr *attr, struct TTextAttr *reqattr,
                                       struct OTagList *otag, struct DiskfontBase *DiskfontBase)
 {
@@ -1001,15 +1028,21 @@ struct TextFont *OTAG_ReadOutlineFont(struct TTextAttr *attr, struct TTextAttr *
         return NULL;
     }
 
+    /* AxRT: the Unicode values of the glyphs and the family, which draws
+       the other characters of UTF-8 text (<graphics/utf8text.h>) */
     const UWORD *codepage = NULL;
+    CONST_STRPTR family = NULL;
     if (strcmp(enginename, "freetype2") == 0)
+    {
         codepage = (const UWORD *)GetTagData(FT_OutlineCodePage, 0, otag->tags);
+        family = (CONST_STRPTR)GetTagData(OT_AxRTFamily, 0, otag->tags);
+    }
 
     dfh = OTAG_AllocFontStruct(reqattr->tta_Name,
                                hichar - lochar + 2,
                                gfxwidth,
                                reqattr->tta_YSize,
-                               codepage != NULL,
+                               font_tag_bytes(codepage, family),
                                DiskfontBase);
     if (!dfh)
     {
@@ -1069,13 +1102,8 @@ struct TextFont *OTAG_ReadOutlineFont(struct TTextAttr *attr, struct TTextAttr *
         tags[1].ti_Data = (xdpi << 16) | ydpi;
         tags[2].ti_Tag  = OT_DotSize;
         tags[2].ti_Data = (100 << 16) | 100;
-        unsigned int end = 3;
-        if (codepage)
-        {
-            UWORD *copy = (UWORD *)(tags + 5);
-            CopyMem((APTR)codepage, copy, 256 * sizeof(*copy));
-            tags[end++] = (struct TagItem){TA_AxRTCodePage, (IPTR)copy};
-        }
+        unsigned int end = font_tags(tags, 3, codepage, family);
+
         tags[end] = (struct TagItem){TAG_DONE, 0};
 
         ExtendFont(&dfh->dfh_TF.ctf_TF, tags);

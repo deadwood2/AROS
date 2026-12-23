@@ -45,15 +45,8 @@
 {
     AROS_LIBFUNC_INIT
 
-    return
-    (
-        (character >= 'A' && character <= 'Z')
-        || (character >= 0xC0
-            && character <= 0xDE
-            && character != 0xD7)
-        ? character + 0x20
-        : character
-    );
+    /* AxRT: text is UTF-8, so a byte beyond ASCII is no character */
+    return (character >= 'A' && character <= 'Z') ? character + 0x20 : character;
 
     AROS_LIBFUNC_EXIT
 } /* ToLower */

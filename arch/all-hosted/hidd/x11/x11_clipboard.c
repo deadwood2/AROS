@@ -461,9 +461,10 @@ VOID x11clipboard_handle_event(struct x11_staticdata *xsd, XEvent *event)
                 xsd->hostclipboard_writerequest_window = event->xselectionrequest.requestor;
                 xsd->hostclipboard_writerequest_property = event->xselectionrequest.property;
 
+                /* The text is UTF-8; a STRING requestor wants Latin-1 */
                 if (event->xselectionrequest.target == xsd->clipboard_targets_atom)
                 {
-                    Atom supported_targets[] = { xsd->utf8_string_atom, XA_STRING };
+                    Atom supported_targets[] = { xsd->clipboard_targets_atom, xsd->utf8_string_atom };
 
                     LOCK_X11
                     XCALL(XChangeProperty, xsd->display,
@@ -477,37 +478,7 @@ VOID x11clipboard_handle_event(struct x11_staticdata *xsd, XEvent *event)
                     UNLOCK_X11
                     
                 }
-                else if (event->xselectionrequest.target == XA_STRING)
-                {
-
-                    LOCK_X11
-                    xsd->hostclipboard_write_chunks = XCALL(XMaxRequestSize, xsd->display) * 4 / 2;
-                    
-                    /* FIXME TODO: Use INCR protocol for large requests */
-                    if (1)// && xsd->hostclipboard_writebuffer_size <= xsd->hostclipboard_write_chunks)
-                    {
-                        D(bug("X11CLIPBOARD: SelectionRequest Event - one chunk is enough\n"));
-
-                        //D(bug("[%s]\n", xsd->hostclipboard_writebuffer));
-
-                        XCALL(XChangeProperty, xsd->display,
-                                        xsd->hostclipboard_writerequest_window,
-                                        xsd->hostclipboard_writerequest_property,
-                                        XA_STRING,
-                                        8,
-                                        PropModeReplace,
-                                        (unsigned char *)xsd->hostclipboard_writebuffer,
-                                        (int)xsd->hostclipboard_writebuffer_size);
-                    }
-                    else
-                    {
-                        /* FIXME TODO: Use INCR protocol for large requests */
-                        
-                        e.xselection.property = None;
-                    }
-                    UNLOCK_X11
-                }
-                else if (event->xselectionrequest.target = xsd->utf8_string_atom)
+                else if (event->xselectionrequest.target == xsd->utf8_string_atom)
                 {
                     LOCK_X11
                     XCALL(XChangeProperty, xsd->display,

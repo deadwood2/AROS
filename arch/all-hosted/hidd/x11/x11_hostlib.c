@@ -23,6 +23,8 @@ struct xshape_func xshape_func;
 BOOL x11_overlay_ok;
 static void *x11ov_handle = NULL;
 static void *xshape_handle = NULL;
+void *xkbcommon_handle = NULL;
+struct xkbcommon_func xkbcommon_func;
 struct libc_func libc_func;
 struct xf86vm_func xf86vm_func;
 #if !X11SOFTMOUSE
@@ -136,6 +138,8 @@ static const char *x11_func_names[] = {
 #endif
     ,"XInitThreads"
     ,"XGetSelectionOwner"
+    ,"XkbKeycodeToKeysym"
+    ,"XConvertCase"
 };
 
 #define X11_NUM_FUNCS (sizeof(x11_func_names) / sizeof(x11_func_names[0]))
@@ -161,6 +165,12 @@ static const char *xshape_func_names[] = {
 };
 
 #define XSHAPE_NUM_FUNCS (2)
+
+static const char *xkbcommon_func_names[] = {
+    "xkb_keysym_to_utf32"
+};
+
+#define XKBCOMMON_NUM_FUNCS (1)
 
 static const char *libc_func_names[] = {
 #if USE_XSHM
@@ -253,6 +263,10 @@ static int x11_hostlib_init(LIBBASETYPEPTR LIBBASE)
         x11_overlay_ok = TRUE;
 #endif
 
+#ifdef XKBCOMMON_SOFILE
+    xkbcommon_handle = x11_hostlib_load_so(XKBCOMMON_SOFILE, xkbcommon_func_names, XKBCOMMON_NUM_FUNCS, (void **) &xkbcommon_func);
+#endif
+
     return TRUE;
 }
 
@@ -279,6 +293,8 @@ static int x11_hostlib_expunge(LIBBASETYPEPTR LIBBASE)
         HostLib_Close(xshape_handle, NULL);
     if (x11ov_handle != NULL)
         HostLib_Close(x11ov_handle, NULL);
+    if (xkbcommon_handle != NULL)
+        HostLib_Close(xkbcommon_handle, NULL);
 
     return TRUE;
 }

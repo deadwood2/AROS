@@ -10,8 +10,120 @@
 #include <proto/dos.h>
 #include <dos/dosextens.h>
 #include <dos/dosasl.h>
+#include <graphics/utf8text.h>
 
 #include "dos_intern.h"
+
+/*
+  AxRT: text is UTF-8, and a character is a complete UTF-8 sequence or one
+  byte that belongs to none. A compiled pattern keeps every byte of a
+  character beyond ASCII clear of the tokens P_ANY to P_REPEND (0x80-0x8a),
+  so the scans below still find tokens byte by byte: a sequence keeps its
+  lead byte and sets bit 6 in the others, and any other byte follows
+  PC_LOW or PC_HIGH, with bit 6 set.
+*/
+#define PC_LOW  0xc0 /* A byte 0x80-0xbf follows */
+#define PC_HIGH 0xc1 /* A byte 0xc0-0xff follows */
+
+#define CHARLEN(s) UTF8Char((const char *)(s), 4)
+
+/* Stores the character at text in the compiled pattern at *dest, below
+   limit. Returns the bytes of text it takes, 0 when the pattern is full. */
+static ULONG put_patchar(CONST_STRPTR text, STRPTR *dest, CONST_STRPTR limit,
+                         BOOL useCase, struct DosLibrary *DOSBase)
+{
+    UBYTE c = text[0];
+    ULONG n = UTF8Sequence((const char *)text, 4), i;
+    STRPTR d = *dest;
+
+    if (limit - d < (n ? n : 2))
+        return 0;
+    if (n == 1)
+        *d++ = useCase ? c : ToUpper(c);
+    else if (n)
+    {
+        *d++ = c;
+        for (i = 1; i < n; i++)
+            *d++ = text[i] | 0x40;
+    }
+    else
+    {
+        *d++ = c < 0xc0 ? PC_LOW : PC_HIGH;
+        *d++ = c | 0x40;
+        n = 1;
+    }
+    *dest = d;
+    return n;
+}
+
+/* Copies the character at pat, in a compiled pattern, to ch as a string.
+   Returns the bytes it takes in the pattern. */
+static ULONG get_patchar(CONST_STRPTR pat, UBYTE ch[5])
+{
+    UBYTE c = pat[0];
+    ULONG n, i;
+
+    if (c == PC_LOW || c == PC_HIGH)
+    {
+        ch[0] = c == PC_LOW ? pat[1] & ~0x40 : pat[1];
+        ch[1] = 0;
+        return 2;
+    }
+    n = c < 0x80 ? 1 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4;
+    ch[0] = c;
+    for (i = 1; i < n; i++)
+        ch[i] = pat[i] & ~0x40;
+    ch[n] = 0;
+    return n;
+}
+
+/* <0, 0 or >0 as character a sorts before, with or after the character at
+   str. Without useCase two single bytes compare in upper case, as AmigaDOS
+   compares them, and other characters as Strnicmp() folds them. */
+static LONG charcmp(CONST_STRPTR a, CONST_STRPTR str, BOOL useCase,
+                    struct DosLibrary *DOSBase)
+{
+    ULONG na = CHARLEN(a), ns = CHARLEN(str), i;
+
+    if (!useCase && na == 1 && ns == 1)
+        return (LONG)ToUpper(a[0]) - (LONG)ToUpper(str[0]);
+    if (!useCase)
+        return Strnicmp(a, str, na);
+    for (i = 0; i < na && i < ns; i++)
+        if (a[i] != str[i])
+            return (LONG)a[i] - (LONG)str[i];
+    return (LONG)na - (LONG)ns;
+}
+
+/* Whether the character at str is in the class at *pat, which ends at the
+   closing P_CLASS. Leaves *pat after it. */
+static BOOL inclass(CONST_STRPTR *pat, CONST_STRPTR str, BOOL useCase,
+                    struct DosLibrary *DOSBase)
+{
+    CONST_STRPTR p = *pat;
+    UBYTE a[5], b[5];
+    BOOL in = FALSE;
+
+    while (*str && !in && *p != P_CLASS)
+    {
+        p += get_patchar(p, a);
+        if (*p != '-')
+            in = charcmp(a, str, useCase, DOSBase) == 0;
+        else if (*++p == P_CLASS)
+            in = charcmp(a, str, useCase, DOSBase) <= 0;
+        else
+        {
+            /* The end of a range is the next item as well */
+            get_patchar(p, b);
+            in = charcmp(a, str, useCase, DOSBase) <= 0 &&
+                 charcmp(b, str, useCase, DOSBase) >= 0;
+        }
+    }
+    while (*p++ != P_CLASS)
+        ;
+    *pat = p;
+    return in;
+}
 
 /*
   A simple method for pattern matching with multiple wildcards:
@@ -50,7 +162,7 @@ BOOL patternMatch(CONST_STRPTR pat, CONST_STRPTR str, BOOL useCase,
     LONG   cnt2;
 
     ULONG  level;
-    UBYTE  a, b, c, t;
+    UBYTE  c, t, ch[5];
 
     LONG error;
 
@@ -145,21 +257,21 @@ BOOL patternMatch(CONST_STRPTR pat, CONST_STRPTR str, BOOL useCase,
                 }
             }while(!cur2->marker[cnt2].type);
 
-            if(!*str++)
+            if(!*str)
             {
                 macnt = cnt2;
                 macur=cur2;
             }
-            else if(str > cur2->marker[cnt2].str)
+            else if(str + CHARLEN(str) > cur2->marker[cnt2].str)
             {
-                    cur2->marker[cnt2].str = str;
+                    cur2->marker[cnt2].str = str + CHARLEN(str);
             }
             
             POP(t, pat, str);
 
             if(t && *str)
             {
-                PUSH(1, pat, str + 1);
+                PUSH(1, pat, str + CHARLEN(str));
             }
 
             break;
@@ -226,7 +338,7 @@ BOOL patternMatch(CONST_STRPTR pat, CONST_STRPTR str, BOOL useCase,
 
             if(*str)
             {
-                str++;
+                str += CHARLEN(str);
             }
             else
             {
@@ -234,7 +346,7 @@ BOOL patternMatch(CONST_STRPTR pat, CONST_STRPTR str, BOOL useCase,
                 
                 if(t && *str)
                 {
-                    PUSH(1, pat, str + 1);
+                    PUSH(1, pat, str + CHARLEN(str));
                 }
             }
 
@@ -243,108 +355,36 @@ BOOL patternMatch(CONST_STRPTR pat, CONST_STRPTR str, BOOL useCase,
         case P_CLASS: /* [ */
             pat++;
 
-            while(TRUE)
+            if(inclass(&pat, str, useCase, DOSBase))
             {
-                a = b = *pat++;
+                str += CHARLEN(str);
+            }
+            else
+            {
+                POP(t, pat, str);
 
-                if(a == P_CLASS)
+                if(t && *str)
                 {
-                    POP(t, pat, str);
-
-                    if(t && *str)
-                    {
-                        PUSH(1, pat, str + 1);
-                    }
-
-                    break;
-                }
-                
-                if(*pat == '-')
-                {
-                    b = *++pat;
-
-                    if(b == P_CLASS)
-                    {
-                        b = 255;
-                    }
-                }
-
-                if(useCase)
-                {
-                    c = *str;
-                }
-                else
-                {
-                    c = ToUpper(*str);
-                }
-
-                if(c >= a && c <= b)
-                {
-                    str++;
-
-                    while(*pat++ != P_CLASS)
-                        ;
-
-                    break;
+                    PUSH(1, pat, str + CHARLEN(str));
                 }
             }
 
             break;
 
         case P_NOTCLASS: /* [~ */
-            if(!*str)
+            pat++;
+
+            if(*str && !inclass(&pat, str, useCase, DOSBase))
+            {
+                str += CHARLEN(str);
+            }
+            else
             {
                 POP(t, pat, str);
 
                 if(t && *str)
                 {
-                    PUSH(1, pat, str + 1);
-                }
-                
-                break;
-            }
-            
-            pat++;
-
-            while(TRUE)
-            {
-                a = b = *pat++;
-
-                if(a == P_CLASS)
-                {
-                    str++;
-                    break;
-                }
-
-                if(*pat == '-')
-                {
-                    b = *++pat;
-
-                    if(b == P_CLASS)
-                    {
-                        b = 255;
-                    }
-                }
-
-                if(useCase)
-                {
-                    c = *str;
-                }
-                else
-                {
-                    c = ToUpper(*str);
-                }
-
-                if(c >= a && c <= b)
-                {
-                    POP(t, pat, str);
-
-                    if(t && *str)
-                    {
-                        PUSH(1, pat, str + 1);
-                    }
-
-                    break;
+                    PUSH(1, pat, str + CHARLEN(str));
                 }
             }
 
@@ -354,7 +394,7 @@ BOOL patternMatch(CONST_STRPTR pat, CONST_STRPTR str, BOOL useCase,
             /* This often used pattern has extra treatment to be faster */
             if(*str)
             {
-                PUSH(0, pat, str + 1);
+                PUSH(0, pat, str + CHARLEN(str));
             }
 
             pat++;
@@ -372,36 +412,25 @@ BOOL patternMatch(CONST_STRPTR pat, CONST_STRPTR str, BOOL useCase,
 
                 if(t && *str)
                 {
-                    PUSH(1, pat, str + 1);
+                    PUSH(1, pat, str + CHARLEN(str));
                 }
             }
             break;
 
         default:
+            pat += get_patchar(pat, ch);
+
+            if(*str && !charcmp(ch, str, useCase, DOSBase))
             {
-                UBYTE ch;
+                str += CHARLEN(str);
+            }
+            else
+            {
+                POP(t, pat, str);
 
-                if(useCase)
+                if(t && *str)
                 {
-                    ch = *str;
-                }
-                else
-                {
-                    ch = ToUpper(*str);
-                }
-
-                if(*pat++ == ch)
-                {
-                    str++;
-                }
-                else
-                {
-                    POP(t, pat, str);
-                    
-                    if(t && *str)
-                    {
-                        PUSH(1, pat, str + 1);
-                    }
+                    PUSH(1, pat, str + CHARLEN(str));
                 }
             }
 
@@ -434,12 +463,14 @@ LONG patternParse(CONST_STRPTR Source, STRPTR Dest, LONG DestLength,
     STRPTR  stack;
     STRPTR  end;
     UBYTE   a;
+    ULONG   n;
     LONG    iswild = 0;
 
 #undef ERROR
 #define ERROR(a) { SetIoErr(a); return -1; }
     stack = end = Dest + DestLength;
 #define PUT(a) { if(Dest >= stack) ERROR(ERROR_BUFFER_OVERFLOW); *Dest++ = (a); }
+#define PUTCHAR(s) { if(!(n = put_patchar((s), &Dest, stack, useCase, DOSBase))) ERROR(ERROR_BUFFER_OVERFLOW); }
     
     if(!*Source)
     {
@@ -551,29 +582,23 @@ LONG patternParse(CONST_STRPTR Source, STRPTR Dest, LONG DestLength,
                 PUT(P_CLASS);
             }
             
-            a = *Source++;
-
-            if(!a)
-            {
-                ERROR(ERROR_BAD_TEMPLATE);
-            }
-            
             do
             {
-                if(a == '\'')
+                if(*Source == '\'')
                 {
-                    a=*Source++;
+                    Source++;
                 }
-                
-                PUT(useCase ? a : ToUpper(a));
-                a = *Source++;
 
-                if(!a)
+                if(!*Source)
                 {
                     ERROR(ERROR_BAD_TEMPLATE);
                 }
-            } while(a != ']');
 
+                PUTCHAR(Source);
+                Source += n;
+            } while(*Source != ']');
+
+            Source++;
             PUT(P_CLASS);
             break;
 
@@ -614,8 +639,8 @@ LONG patternParse(CONST_STRPTR Source, STRPTR Dest, LONG DestLength,
 
             /* Fall through */
         default:
-            a = Source[-1];
-            PUT(useCase ? a : ToUpper(a));
+            PUTCHAR(Source - 1);
+            Source += n - 1;
             break;
         }
 

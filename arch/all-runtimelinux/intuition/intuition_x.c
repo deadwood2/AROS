@@ -1019,14 +1019,14 @@ VOID OpenScreenBarXWindow(struct BitMap *screenBitmap, struct BitMap **barBitMap
     int_completewindowopening(xw, screenBitmap, width, height, barBitMap, layerInfo, NULL, IntuitionBase);
 }
 
-/* Window title for the window manager and the panel: WM_NAME as a STRING
-   (ISO 8859-1, the charset of Intuition titles) and _NET_WM_NAME with the
-   same text in UTF-8, which EWMH panels read first. No title removes both.
-   U+F03A, a ':' of a host name (<dos/hostnames.h>), is ':' there. */
+/* Window title for the window manager and the panel: WM_NAME and
+   _NET_WM_NAME, both in UTF-8, a byte that belongs to no complete sequence
+   as U+FFFD. No title removes both. U+F03A, a ':' of a host name
+   (<dos/hostnames.h>), is ':' there. */
 static VOID storewindowtitle(Display *xd, Window xw, CONST_STRPTR title)
 {
     unsigned char utf8[512], shown[512];
-    int n = 0;
+    ULONG n = 0, length, pos, size;
 
     if (!title)
     {
@@ -1035,32 +1035,30 @@ static VOID storewindowtitle(Display *xd, Window xw, CONST_STRPTR title)
         return;
     }
 
-    size_t length = strlen(title);
+    length = strlen(title);
     if (length < sizeof(shown) && strstr((const char *)title, HOSTNAME_COLON_UTF8))
     {
         memcpy(shown, title, length + 1);
         length = HostNameFromAmiga((char *)shown);
         title = shown;
     }
-    XStoreName(xd, xw, (const char *)title);
-    if (UTF8Multibyte(title, length))
+    for (pos = 0; pos < length; pos += size)
     {
-        XChangeProperty(xd, xw, atoms[ATOM__NET_WM_NAME], atoms[ATOM_UTF8_STRING],
-                        8, PropModeReplace, (const unsigned char *)title, length);
-        return;
-    }
-    for (; *title && n + 2 <= (int)sizeof(utf8); title++)
-    {
-        UBYTE c = *title;
+        const char *bytes = (const char *)title + pos;
+        ULONG copied = size = UTF8Sequence(bytes, length - pos);
 
-        if (c < 0x80)
-            utf8[n++] = c;
-        else
+        if (!size)
         {
-            utf8[n++] = 0xC0 | (c >> 6);
-            utf8[n++] = 0x80 | (c & 0x3F);
+            bytes = "\xef\xbf\xbd";
+            copied = 3;
+            size = 1;
         }
+        if (n + copied > sizeof(utf8))
+            break;
+        memcpy(utf8 + n, bytes, copied);
+        n += copied;
     }
+    XChangeProperty(xd, xw, XA_WM_NAME, atoms[ATOM_UTF8_STRING], 8, PropModeReplace, utf8, n);
     XChangeProperty(xd, xw, atoms[ATOM__NET_WM_NAME], atoms[ATOM_UTF8_STRING], 8, PropModeReplace, utf8, n);
 }
 
@@ -1081,7 +1079,7 @@ VOID SendToWM_SetScreenBarTitle(struct Window *win, struct IntuitionBase *Intuit
     {
         Display *xd = sendeventxd;
 
-        XChangeProperty(xd, RootWindow(xd, DefaultScreen(xd)), atoms[ATOM__IWM_SCREEN_TITLE], XA_STRING, 8,
+        XChangeProperty(xd, RootWindow(xd, DefaultScreen(xd)), atoms[ATOM__IWM_SCREEN_TITLE], atoms[ATOM_UTF8_STRING], 8,
             PropModeReplace, win->WScreen->Title, strlen(win->WScreen->Title));
         XFlush(xd);
     }

@@ -81,6 +81,7 @@ size_t  stccpy(char *s1, const char *s2, size_t n);
 /*****************************************************************************************/
 
 VOID UpdateStringInfo(struct Gadget *);
+STATIC LONG SGKeyChar(struct InputEvent *ie, struct KeyMap *keymap, UBYTE buf[8], struct Library *KeymapBase);
 
 /*****************************************************************************************/
 
@@ -205,11 +206,9 @@ void UpdateDisp(struct Gadget       *gad,
     {
         UWORD strsize;
         WORD end = strinfo->BufferPos + 1;
-        if (rp->Flags & RPF_UTF8)
-        {
-            while (end < strinfo->NumChars && ((UBYTE)strinfo->Buffer[end] & 0xc0) == 0x80)
-                ++end;
-        }
+        if ((rp->Flags & RPF_UTF8) && strinfo->BufferPos < strinfo->NumChars)
+            end = strinfo->BufferPos + UTF8Char(strinfo->Buffer + strinfo->BufferPos,
+                                                strinfo->NumChars - strinfo->BufferPos);
 
         /* How many pixels are there from current 1st displayed to the cursor ? */
         strsize = TextLength(rp,
@@ -238,12 +237,10 @@ void UpdateDisp(struct Gadget       *gad,
 
     }
 
+    /* Display from the start of a character */
     if (rp->Flags & RPF_UTF8)
-    {
-        strinfo->DispPos = MIN(strinfo->DispPos, strinfo->BufferPos);
-        while (strinfo->DispPos > 0 && ((UBYTE)strinfo->Buffer[strinfo->DispPos] & 0xc0) == 0x80)
-            --strinfo->DispPos;
-    }
+        strinfo->DispPos = UTF8Start(strinfo->Buffer, strinfo->NumChars,
+                                     MIN(strinfo->DispPos, strinfo->BufferPos));
 
     /* Update the DispCount */
     /* It might be necessary with special handling for centre aligned gads */
@@ -375,7 +372,7 @@ STATIC VOID GetPensAndFont(struct Gadget *gad,
         struct StringInfo *info = (struct StringInfo *)gad->SpecialInfo;
 
         strext = info->Extension;
-        if ((strext->InitialModes & SGM_UTF8) && UTF8Multibyte(info->Buffer, strlen(info->Buffer)))
+        if (strext->InitialModes & SGM_UTF8)
             rp->Flags |= RPF_UTF8;
 
         if (strext->Font)
@@ -504,7 +501,7 @@ ULONG HandleStrInput(   struct Gadget       *gad,
 
         case IECLASS_RAWKEY:
         {
-            UBYTE buf;
+            UBYTE buf[8];
 
             D(bug("HandleStrInput: RAWKEY event\n"));
             if (ievent->ie_Code & IECODE_UP_PREFIX)
@@ -515,10 +512,12 @@ ULONG HandleStrInput(   struct Gadget       *gad,
             {
                 command = SGH_KEY;
                 sgw.Actions = SGA_USE;
-                if (1 == MapRawKey(sgw.IEvent, &buf, 1, strinfo->AltKeyMap))
+                /* AxRT: a key may type one UTF-8 character of several bytes;
+                   Code is its first byte and DoSGHKey() maps the rest */
+                if (SGKeyChar(sgw.IEvent, strinfo->AltKeyMap, buf, KeymapBase))
                 {
-                    D(bug("HandleStrInput: sgw.Code 0x%lx\n",buf));
-                    sgw.Code = (UWORD)buf;
+                    D(bug("HandleStrInput: sgw.Code 0x%lx\n",buf[0]));
+                    sgw.Code = (UWORD)buf[0];
                 }
             }
             break;
@@ -700,8 +699,8 @@ STATIC ULONG DoSGHClick(struct SGWork *sgw, struct IntuitionBase *IntuitionBase)
         STRPTR            dispstr = strinfo->Buffer + strinfo->DispPos;
         UWORD             oldflags = rp->Flags;
 
-        /* AxRT: measure as UTF8 text the way GetPensAndFont() draws it */
-        if ((sgw->Modes & SGM_UTF8) && UTF8Multibyte(strinfo->Buffer, strlen(strinfo->Buffer)))
+        /* AxRT: measure the text the way GetPensAndFont() draws it */
+        if (sgw->Modes & SGM_UTF8)
             rp->Flags |= RPF_UTF8;
         sgw->BufferPos =   strinfo->DispPos
                            + TextFit(rp, dispstr, sgw->NumChars - strinfo->DispPos,
@@ -754,18 +753,20 @@ VOID MoveCharsLeft(STRPTR str, UWORD first, UWORD last, UWORD steps)
 
 /*****************************************************************************************/
 
-/* AxRT: an SGM_UTF8 field that holds valid UTF-8 is drawn a character at a
-   time (GetPensAndFont()), so the cursor moves and the keys delete and insert
-   whole characters there; offsets stay byte offsets. */
+/* AxRT: a field drawn as UTF-8 (its window's RastPort, or SGM_UTF8) moves the
+   cursor and deletes and inserts whole characters; a byte that belongs to
+   no sequence is one character. Offsets stay byte offsets. */
 STATIC BOOL SGUtf8(struct SGWork *sgw)
 {
-    return (sgw->Modes & SGM_UTF8) && UTF8Valid(sgw->WorkBuffer, sgw->NumChars);
+    struct Window *window = sgw->GadgetInfo ? sgw->GadgetInfo->gi_Window : NULL;
+
+    return (sgw->Modes & SGM_UTF8) || !window || (window->RPort->Flags & RPF_UTF8);
 }
 
 /* Bytes of the character at pos (1 outside UTF-8 mode) */
 STATIC UWORD SGCharBytes(struct SGWork *sgw, BOOL utf8, UWORD pos)
 {
-    ULONG n = utf8 ? UTF8Sequence(sgw->WorkBuffer + pos, sgw->NumChars - pos) : 1;
+    ULONG n = utf8 ? UTF8Char(sgw->WorkBuffer + pos, sgw->NumChars - pos) : 1;
 
     return n ? n : 1;
 }
@@ -776,23 +777,46 @@ STATIC UWORD SGPrevBytes(struct SGWork *sgw, BOOL utf8, UWORD pos)
     return utf8 ? pos - UTF8Previous(sgw->WorkBuffer, pos) : 1;
 }
 
-/* Font the field draws with */
-STATIC struct TextFont *SGFont(struct SGWork *sgw, struct IntuitionBase *IntuitionBase)
+/* AxRT: the bytes of the character a key types, in buf: one byte or one
+   UTF-8 sequence; 0 for none or more than one character */
+STATIC LONG SGKeyChar(struct InputEvent *ie, struct KeyMap *keymap, UBYTE buf[8], struct Library *KeymapBase)
+{
+    LONG n = MapRawKey(ie, (STRPTR)buf, 8, keymap);
+
+    return n == 1 || (n > 1 && UTF8Sequence((const char *)buf, n) == (ULONG)n) ? n : 0;
+}
+
+/* AxRT: the whole UTF-8 character of the key into a field drawn as UTF-8,
+   in place of the character at the cursor in replace mode; a single byte
+   beyond ASCII is no character */
+STATIC VOID SGInsertChar(struct SGWork *sgw, struct IntuitionBase *IntuitionBase)
 {
     struct StringInfo *strinfo = sgw->StringInfo;
-    struct Window *window = sgw->GadgetInfo->gi_Window;
-    struct TextFont *font = NULL;
+    UBYTE seq[8];
+    LONG n = SGKeyChar(sgw->IEvent, strinfo->AltKeyMap, seq, GetPrivIBase(IntuitionBase)->KeymapBase);
+    UWORD old = 0, i;
 
-    if ((sgw->Gadget->Flags & GFLG_STRINGEXTEND) && strinfo->Extension->Font)
-        font = strinfo->Extension->Font;
-    else if (window)
+    if ((sgw->Modes & SGM_REPLACE) && sgw->WorkBuffer[sgw->BufferPos])
+        old = SGCharBytes(sgw, TRUE, sgw->BufferPos);
+    if (n < 2)
+        sgw->EditOp = EO_BADFORMAT;
+    else if (sgw->NumChars - old + n > strinfo->MaxChars - 1)
+        sgw->EditOp = EO_NOOP;
+    else
     {
-        struct DrawInfo *dri = GetScreenDrawInfo(window->WScreen);
-
-        font = dri->dri_Font;
-        FreeScreenDrawInfo(window->WScreen, dri);
+        if (old)
+        {
+            MoveCharsLeft(sgw->WorkBuffer, sgw->BufferPos + old, sgw->NumChars - 1, old);
+            sgw->NumChars -= old;
+        }
+        for (i = sgw->NumChars; i > sgw->BufferPos; i --)
+            sgw->WorkBuffer[i + n - 1] = sgw->WorkBuffer[i - 1];
+        for (i = 0; i < n; i ++)
+            sgw->WorkBuffer[sgw->BufferPos + i] = seq[i];
+        sgw->NumChars += n;
+        sgw->BufferPos += n;
+        sgw->EditOp = old ? EO_REPLACECHAR : EO_INSERTCHAR;
     }
-    return font;
 }
 
 /*****************************************************************************************/
@@ -1236,32 +1260,7 @@ STATIC ULONG DoSGHKey(struct SGWork *sgw, struct IntuitionBase *IntuitionBase)
 
                 if (sgw->EditOp != EO_BADFORMAT && utf8 && letter >= 0x80)
                 {
-                    /* AxRT: the character of the field's font, as UTF-8 */
-                    char seq[3];
-                    UWORD n = UTF8FromNative(SGFont(sgw, IntuitionBase), letter, seq);
-                    UWORD old = 0, i;
-
-                    if ((sgw->Modes & SGM_REPLACE) && sgw->WorkBuffer[sgw->BufferPos])
-                        old = SGCharBytes(sgw, utf8, sgw->BufferPos);
-                    if (!n)
-                        sgw->EditOp = EO_BADFORMAT;
-                    else if (sgw->NumChars - old + n > strinfo->MaxChars - 1)
-                        sgw->EditOp = EO_NOOP;
-                    else
-                    {
-                        if (old)
-                        {
-                            MoveCharsLeft(sgw->WorkBuffer, sgw->BufferPos + old, sgw->NumChars - 1, old);
-                            sgw->NumChars -= old;
-                        }
-                        for (i = sgw->NumChars; i > sgw->BufferPos; i --)
-                            sgw->WorkBuffer[i + n - 1] = sgw->WorkBuffer[i - 1];
-                        for (i = 0; i < n; i ++)
-                            sgw->WorkBuffer[sgw->BufferPos + i] = seq[i];
-                        sgw->NumChars += n;
-                        sgw->BufferPos += n;
-                        sgw->EditOp = old ? EO_REPLACECHAR : EO_INSERTCHAR;
-                    }
+                    SGInsertChar(sgw, IntuitionBase);
                 }
                 else if (sgw->EditOp != EO_BADFORMAT)
                 {
@@ -1518,7 +1517,7 @@ VOID UpdateStrGadget(struct Gadget  *gad,
             Move(rp, text_left, text_top);
             if (rp->Flags & RPF_UTF8)
             {
-                ULONG size = UTF8Sequence(dispstr + cursoroffset, strinfo->NumChars - strinfo->BufferPos);
+                ULONG size = UTF8Char(dispstr + cursoroffset, strinfo->NumChars - strinfo->BufferPos);
                 if (size)
                     Text(rp, dispstr + cursoroffset, size);
             }

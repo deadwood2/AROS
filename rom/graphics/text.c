@@ -5,9 +5,7 @@
     Desc: Graphics function Text()
 */
 #include "graphics_intern.h"
-#include <graphics/utf8text.h>
-
-void utf8_draw(struct RastPort *, const char *, ULONG, struct GfxBase *);
+#include "utf8text_intern.h"
 #include <graphics/rastport.h>
 #include <string.h>
 #include <proto/cybergraphics.h>
@@ -70,7 +68,7 @@ void ColorFontBasedText(struct RastPort *rp, CONST_STRPTR text, ULONG len,
 {
     AROS_LIBFUNC_INIT
 
-    if (rp->Flags & RPF_UTF8)
+    if (utf8_text(rp, string, count))
     {
         utf8_draw(rp, string, count, GfxBase);
         return;

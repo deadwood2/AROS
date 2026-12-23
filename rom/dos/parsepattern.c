@@ -55,6 +55,10 @@
              that case.
 
     NOTES
+        AxRT: patterns and strings are UTF-8. ? and a set match one
+        character, a complete UTF-8 sequence or a byte that belongs to none.
+        The NoCase functions compare ASCII in upper case, as AmigaDOS does,
+        and fold other characters as Stricmp() does.
 
     EXAMPLE
 

@@ -842,6 +842,7 @@ VOID x11task_entry(struct x11task_params *xtpparam)
                 XCALL(XRefreshKeyboardMapping, (XMappingEvent*)&event);
                 UNLOCK_X11
                 x11hotkeys_mapping_changed(xsd);
+                x11keymap_mapping_changed(xsd);
 
                 continue;
             }

@@ -21,7 +21,9 @@
  * them (xkey2hidd()), and qualifier bits to X modifier masks through the
  * keycodes of the qualifier keys in the modifier mapping. A hotkey whose
  * qualifiers have no X modifier, or that another X client has grabbed
- * already, is left out.
+ * already, is left out. AltGr (ISO_Level3_Shift), which the keyboard driver
+ * gives as right Alt for the third level of a key, is no qualifier here: a
+ * grab with it would take the letters it types in other programs.
  */
 
 #include "x11_debug.h"
@@ -113,6 +115,21 @@ ULONG x11hotkeys_init(struct x11_staticdata *xsd)
     return sigs;
 }
 
+/* The rawkey of X keycode kc as the keyboard driver gives it, -1 for AltGr */
+static WORD hotkey_rawkey(struct x11_staticdata *xsd, XKeyEvent *ev, int kc)
+{
+    KeySym ks;
+
+    LOCK_X11
+    ks = XCALL(XkbKeycodeToKeysym, xsd->display, kc, 0, 0);
+    UNLOCK_X11
+    if (ks == XK_ISO_Level3_Shift)
+        return -1;
+    ev->keycode = kc;
+    ev->state = 0;
+    return xkey2hidd(ev, xsd);
+}
+
 /* Rawkeys of the X keycodes and the X masks of the qualifiers and locks */
 static VOID read_keyboard(struct x11_staticdata *xsd)
 {
@@ -131,14 +148,7 @@ static VOID read_keyboard(struct x11_staticdata *xsd)
     UNLOCK_X11
 
     for (kc = 0; kc < 256; kc++)
-    {
-        rawkey[kc] = -1;
-        if (kc < min || kc > max)
-            continue;
-        ev.keycode = kc;
-        ev.state = 0;
-        rawkey[kc] = xkey2hidd(&ev, xsd);
-    }
+        rawkey[kc] = kc < min || kc > max ? -1 : hotkey_rawkey(xsd, &ev, kc);
 
     memset(qualmask, 0, sizeof(qualmask));
     LOCK_X11

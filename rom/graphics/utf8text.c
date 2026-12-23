@@ -1,7 +1,8 @@
-/* UTF-8 for opt-in RastPorts on AxRuntime. Keep the active font's glyphs
-   where available and use Pango for fallback and complex shaping. */
+/* UTF-8 text of AxRuntime RastPorts. Keep the active font's glyphs where
+   available and use Pango for the other characters and complex shaping. */
 #include <limits.h>
 #include <stdlib.h>
+#include <string.h>
 #include <fontconfig/fontconfig.h>
 #include <pango/pangocairo.h>
 
@@ -18,6 +19,17 @@ struct UTF8Layout
     PangoLayout *layout;
     double scale;
 };
+
+/* A tag of the font's TextFontExtension (diskfont adds the AxRT ones) */
+static IPTR font_tag(const struct TextFont *font, Tag tag)
+{
+    struct TextFontExtension *ext = (struct TextFontExtension *)font->tf_Extension;
+    if ((font->tf_Style & FSF_TAGGED) && ext && ext->tfe_BackPtr == font)
+        for (const struct TagItem *item = ext->tfe_Tags; item && item->ti_Tag != TAG_DONE; ++item)
+            if (item->ti_Tag == tag)
+                return item->ti_Data;
+    return 0;
+}
 
 static void finish_fonts(int status, void *data)
 {
@@ -39,12 +51,16 @@ static struct UTF8Layout openlayout(const struct RastPort *rp)
 
     PangoContext *context = pango_font_map_create_context(pango_cairo_font_map_get_default());
     BOOL fixed = !(rp->Font->tf_Flags & FPF_PROPORTIONAL);
-    PangoFontDescription *font = pango_font_description_from_string(fixed ? "Monospace" : "Sans");
+    CONST_STRPTR family = (CONST_STRPTR)font_tag(rp->Font, TA_AxRTFamily);
+    PangoFontDescription *font = pango_font_description_new();
     PangoFontMetrics *metrics;
     double nominal = rp->TxHeight * (double)PANGO_SCALE, size = nominal;
     int ascent, descent;
     struct UTF8Layout result = {pango_layout_new(context), 1.0};
 
+    /* The font's own family, else the system's Sans or Monospace, with
+       Fontconfig's fallback fonts for characters it lacks */
+    pango_font_description_set_family(font, family ? (const char *)family : fixed ? "Monospace" : "Sans");
     if (rp->AlgoStyle & FSF_BOLD)
         pango_font_description_set_weight(font, PANGO_WEIGHT_BOLD);
     if (rp->AlgoStyle & FSF_ITALIC)
@@ -79,34 +95,53 @@ static struct UTF8Layout openlayout(const struct RastPort *rp)
     return result;
 }
 
-static ULONG valid_prefix(const char *text, ULONG size)
+/* U+FFFD shows a byte that belongs to no complete sequence */
+#define REPLACEMENT_UTF8 "\xef\xbf\xbd"
+
+/* The text as Pango takes it: valid UTF-8 as it is, otherwise a copy with
+   U+FFFD for each bad byte. *copy is the copy to free, *count its size. */
+static const char *shown_text(const char *text, ULONG *count, char **copy)
 {
-    const char *valid;
-    if (!size)
-        return 0;
-    if (g_utf8_validate(text, size, &valid))
-        return size;
-    return valid - text;
+    ULONG size = *count, bad = 0, used = 0, n;
+    char *out;
+
+    *copy = NULL;
+    for (ULONG pos = 0; pos < size; pos += n)
+        if (!(n = UTF8Sequence(text + pos, size - pos)))
+            ++bad, n = 1;
+    if (!bad)
+        return text;
+
+    out = g_malloc(size + 2 * bad);
+    for (ULONG pos = 0; pos < size; pos += n)
+    {
+        if ((n = UTF8Sequence(text + pos, size - pos)))
+        {
+            memcpy(out + used, text + pos, n);
+            used += n;
+        }
+        else
+        {
+            memcpy(out + used, REPLACEMENT_UTF8, 3);
+            used += 3;
+            n = 1;
+        }
+    }
+    *count = used;
+    return *copy = out;
 }
 
-/* Offset of the longest valid UTF-8 tail of text: from the end back to the
-   last byte that is no part of a complete sequence (a region may start
-   inside a character or hold invalid bytes) */
-static ULONG valid_suffix_start(const char *text, ULONG size)
+/* Byte offsets of the characters of text and of its end; a bad byte is
+   one character. Returns the number of characters. */
+static ULONG char_bounds(const char *text, ULONG size, ULONG **bounds)
 {
-    ULONG pos = 0, start = 0;
+    ULONG chars = 0;
 
-    while (pos < size)
-    {
-        const char *next;
-
-        if (g_utf8_validate(text + pos, size - pos, &next))
-            break;
-        /* Skip the bad byte and go on after it */
-        pos = (next - text) + 1;
-        start = pos;
-    }
-    return start;
+    *bounds = g_new(ULONG, size + 1);
+    for (ULONG pos = 0; pos < size; pos += UTF8Char(text + pos, size - pos))
+        (*bounds)[chars++] = pos;
+    (*bounds)[chars] = size;
+    return chars;
 }
 
 static WORD layout_width(const struct UTF8Layout *layout, const char *text, ULONG count)
@@ -137,16 +172,12 @@ static void setextent(struct RastPort *rp, struct TextExtent *extent, WORD width
     extent->te_Extent.MaxY = rp->TxHeight - rp->TxBaseline - 1;
 }
 
-/* Drawing a native glyph must use the same byte as graphics.library would
-   use outside UTF-8 mode. Tagged fonts also expose their actual code page. */
+/* The Unicode values of the font's glyphs: a character among them draws
+   from the font, by the byte of its glyph. A font without them has its own
+   glyphs only for ASCII. */
 static const UWORD *font_codepage(const struct TextFont *font)
 {
-    struct TextFontExtension *ext = (struct TextFontExtension *)font->tf_Extension;
-    if ((font->tf_Style & FSF_TAGGED) && ext && ext->tfe_BackPtr == font)
-        for (const struct TagItem *item = ext->tfe_Tags; item && item->ti_Tag != TAG_DONE; ++item)
-            if (item->ti_Tag == TA_AxRTCodePage)
-                return (const UWORD *)item->ti_Data;
-    return NULL;
+    return (const UWORD *)font_tag(font, TA_AxRTCodePage);
 }
 
 static int native_byte(const struct TextFont *font, const UWORD *codepage, gunichar ch)
@@ -283,15 +314,27 @@ static WORD utf8_runs(struct RastPort *rp, const char *text, ULONG count, BOOL s
     return MIN(total, SHRT_MAX);
 }
 
+/* Width of the bytes text..count, a bad byte as U+FFFD */
+static WORD text_width(struct RastPort *measure, const char *text, ULONG count,
+                       struct UTF8Layout *layout, struct GfxBase *GfxBase)
+{
+    char *copy;
+    const char *shown = shown_text(text, &count, &copy);
+    WORD width = count ? utf8_runs(measure, shown, count, native_runs(shown, count), layout, GfxBase, FALSE) : 0;
+
+    g_free(copy);
+    return width;
+}
+
 WORD utf8_extent(struct RastPort *rp, const char *text, ULONG count, struct TextExtent *extent,
                  struct GfxBase *GfxBase)
 {
     WORD width = 0;
-    if (rp->TxHeight && (count = valid_prefix(text, count)))
+    if (rp->TxHeight && count)
     {
         struct RastPort measure = *rp;
         struct UTF8Layout layout = {0};
-        width = utf8_runs(&measure, text, count, native_runs(text, count), &layout, GfxBase, FALSE);
+        width = text_width(&measure, text, count, &layout, GfxBase);
         if (layout.layout)
             g_object_unref(layout.layout);
     }
@@ -300,20 +343,18 @@ WORD utf8_extent(struct RastPort *rp, const char *text, ULONG count, struct Text
     return width;
 }
 
-/* Round a proposed byte count down to a complete prefix or suffix. */
-static ULONG complete_count(const char *text, ULONG size, ULONG count, BOOL backward)
+/* Bytes of the first (forward) or last (backward) fitted characters */
+static ULONG fit_bytes(const ULONG *bounds, ULONG chars, ULONG count, ULONG fitted, BOOL backward)
 {
-    while (count && count < size && ((UBYTE)text[backward ? size - count : count] & 0xc0) == 0x80)
-        --count;
-    return count;
+    return backward ? count - bounds[chars - fitted] : bounds[fitted];
 }
 
 ULONG utf8_fit(struct RastPort *rp, const char *text, ULONG count, struct TextExtent *extent,
                const struct TextExtent *constraint, int direction, ULONG width, ULONG height, struct GfxBase *GfxBase)
 {
     BOOL backward = direction < 0;
-    ULONG lower = 0, upper;
-    WORD chosen;
+    ULONG lower = 0, upper, chars, bytes;
+    ULONG *bounds;
     struct UTF8Layout layout = {0};
     struct RastPort measure = *rp;
     setextent(rp, extent, 0);
@@ -330,46 +371,39 @@ ULONG utf8_fit(struct RastPort *rp, const char *text, ULONG count, struct TextEx
         width = MIN(width, (ULONG)constraint->te_Extent.MaxX + 1);
     }
 
+    /* Going backwards, text points at the last byte of the region */
     if (backward)
-    {
-        /* Fitting from the end: the valid tail of the region counts */
-        ULONG start;
-
         text -= count - 1;
-        start = valid_suffix_start(text, count);
-        text += start;
-        count -= start;
-    }
-    else
-        count = valid_prefix(text, count);
-    upper = count;
+    upper = chars = char_bounds(text, count, &bounds);
     while (lower < upper)
     {
         ULONG middle = lower + (upper - lower + 1) / 2;
-        ULONG n = complete_count(text, count, middle, backward);
-        const char *part = backward ? text + count - n : text;
-        WORD measured = utf8_runs(&measure, part, n, native_runs(part, n), &layout, GfxBase, FALSE);
 
-        if (measured <= width)
+        bytes = fit_bytes(bounds, chars, count, middle, backward);
+        if ((ULONG)text_width(&measure, backward ? text + count - bytes : text, bytes, &layout, GfxBase) <= width)
             lower = middle;
         else
             upper = middle - 1;
     }
-    lower = complete_count(text, count, lower, backward);
-    const char *part = backward ? text + count - lower : text;
-    chosen = utf8_runs(&measure, part, lower, native_runs(part, lower), &layout, GfxBase, FALSE);
-    setextent(rp, extent, chosen);
+    bytes = fit_bytes(bounds, chars, count, lower, backward);
+    g_free(bounds);
+    setextent(rp, extent, text_width(&measure, backward ? text + count - bytes : text, bytes, &layout, GfxBase));
     if (layout.layout)
         g_object_unref(layout.layout);
-    return lower;
+    return bytes;
 }
 
 void utf8_draw(struct RastPort *rp, const char *text, ULONG count, struct GfxBase *GfxBase)
 {
     struct UTF8Layout layout = {0};
-    if (!rp->TxHeight || !(count = valid_prefix(text, count)))
+    const char *shown;
+    char *copy;
+
+    if (!rp->TxHeight || !count)
         return;
-    utf8_runs(rp, text, count, native_runs(text, count), &layout, GfxBase, TRUE);
+    shown = shown_text(text, &count, &copy);
+    utf8_runs(rp, shown, count, native_runs(shown, count), &layout, GfxBase, TRUE);
+    g_free(copy);
     if (layout.layout)
         g_object_unref(layout.layout);
 }

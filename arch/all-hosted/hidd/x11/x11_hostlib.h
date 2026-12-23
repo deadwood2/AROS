@@ -114,6 +114,8 @@ struct x11_func {
 #endif
     Status (*XInitThreads)();
     Window (*XGetSelectionOwner) ( Display* , Atom );
+    KeySym (*XkbKeycodeToKeysym) ( Display* , KeyCode , int , int );
+    void (*XConvertCase) ( KeySym , KeySym* , KeySym* );
 };
 
 #ifndef HAVE_XF86VMODE_H
@@ -184,9 +186,18 @@ struct xshape_func {
     void (*XShapeCombineRectangles) ( Display* , Window , int , int , int , XRectangle* , int , int , int );
 };
 
+/* AxRT, optional: the characters of keysyms for the keymap of the X layout
+   (x11_keymap.c); without it only Latin-1 and Unicode keysyms have one */
+struct xkbcommon_func {
+    unsigned int (*xkb_keysym_to_utf32) ( unsigned int );
+};
+
 extern struct x11ov_func x11ov_func;
 extern struct xshape_func xshape_func;
 extern BOOL x11_overlay_ok;
+
+extern void *xkbcommon_handle;
+extern struct xkbcommon_func xkbcommon_func;
 
 extern void *xf86vm_handle;
 extern struct xf86vm_func xf86vm_func;
@@ -206,6 +217,7 @@ extern struct libc_func libc_func;
 #define XF86VM_SOFILE "libXxf86vm.so.1"
 #define XCURSOR_SOFILE "libXcursor.so.1"
 #define XEXT_SOFILE   "libXext.so.6"
+#define XKBCOMMON_SOFILE "libxkbcommon.so.0"
 #endif
 
 #ifdef HOST_OS_darwin
@@ -228,5 +240,6 @@ extern struct libc_func libc_func;
 #define XOVCALL(func,...) (x11ov_func.func(__VA_ARGS__))
 #define XSHAPECALL(func,...) (xshape_func.func(__VA_ARGS__))
 #define CCALL(func,...) (libc_func.func(__VA_ARGS__))
+#define XKBCALL(func,...) (xkbcommon_func.func(__VA_ARGS__))
 
 #endif

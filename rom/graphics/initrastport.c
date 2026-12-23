@@ -6,6 +6,7 @@
 */
 
 #include <graphics/rastport.h>
+#include <graphics/utf8text.h>
 #include <proto/exec.h>
 
 #include <string.h>
@@ -60,6 +61,8 @@
     /* Zero out everything, then set some valid defaults */
     SetMem(rp, 0, sizeof(struct RastPort));
 
+    /* AxRT: text is UTF-8 */
+    rp->Flags    = RPF_UTF8;
     rp->Mask     = 0xFF;
     rp->FgPen    = -1;
     rp->AOlPen   = -1;

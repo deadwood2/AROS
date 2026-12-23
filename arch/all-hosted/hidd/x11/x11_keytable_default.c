@@ -25,6 +25,7 @@ const struct _keytable KEYTABLE_NAME[] =
     {XK_Caps_Lock,      0x00, 0x62 },
     {XK_Alt_L,          0x00, 0x64 },
     {XK_Alt_R,          0x00, 0x65 },
+    {XK_ISO_Level3_Shift, 0x00, 0x65 }, /* AxRT: AltGr, level 3 */
     {XK_Escape,         0x00, 0x45 },
     {XK_Tab,            0x00, 0x42 },
 

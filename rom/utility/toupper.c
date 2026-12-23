@@ -53,7 +53,7 @@
         ToLower()
 
     INTERNALS
-        This function is patched by locale.library.
+        AxRT: locale.library does not patch it (text is UTF-8).
 
     HISTORY
         29-10-95    digulla automatically created from
@@ -63,15 +63,8 @@
 {
     AROS_LIBFUNC_INIT
 
-    return
-    (
-        (character >= 'a' && character <= 'z')
-        || (character >= 0xE0
-            && character <= 0xEE
-            && character != 0xE7)
-        ? character - 0x20
-        : character
-    );
+    /* AxRT: text is UTF-8, so a byte beyond ASCII is no character */
+    return (character >= 'a' && character <= 'z') ? character - 0x20 : character;
 
     AROS_LIBFUNC_EXIT
 } /* ToLower */
