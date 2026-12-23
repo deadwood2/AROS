@@ -70,9 +70,11 @@ BD_OBJS       := $(BD_ARCHOBJS) $(addprefix $(OBJDIR)/, $(addsuffix .o,$(notdir 
 
 BD_ERR := libaxrt-$(RT_ABI).so.err
 
+# The graphics resident registers process-wide GTypes and thread-local
+# destructors. Their code must outlive the dynamically loaded resident.
 %rule_linkmodule module=$(BD_MODULE) objs="$(BD_OBJS) $(AROS_LIB)/axrt.ld" \
 		 endobj= err=$(BD_ERR) objdir="$(OBJDIR)" \
-		 ldflags="$(LDFLAGS)" uselibs="pthread dl"
+		 ldflags="$(LDFLAGS) -Wl,--push-state,--no-as-needed -lpangocairo-1.0 -Wl,--pop-state" uselibs="pthread dl"
 
 ## Dependency fine-tuning
 ##

@@ -106,7 +106,7 @@ LONG DoSetComment(struct emulbase *emulbase, char *filename, const char *comment
 #endif
 #ifdef AXRT_FIB_SIZE64
 /* Full size of the handle's object (0 if it cannot be read) */
-UQUAD DoEntrySize64(struct emulbase *emulbase, struct filehandle *fh);
+UQUAD DoEntrySize64(struct emulbase *emulbase, struct filehandle *fh, struct FileInfoBlock *fib);
 /* fib_Size and the full size in fib_Reserved */
 void SetFibSize64(struct FileInfoBlock *fib, UQUAD size);
 #endif

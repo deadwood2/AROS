@@ -1,6 +1,8 @@
 /* UTF-8 for opt-in RastPorts on AxRuntime. Keep the active font's glyphs
    where available and use Pango for fallback and complex shaping. */
 #include <limits.h>
+#include <stdlib.h>
+#include <fontconfig/fontconfig.h>
 #include <pango/pangocairo.h>
 
 #include "graphics_intern.h"
@@ -17,8 +19,24 @@ struct UTF8Layout
     double scale;
 };
 
+static void finish_fonts(int status, void *data)
+{
+    (void)status;
+    (void)data;
+    FcFini();
+}
+
 static struct UTF8Layout openlayout(const struct RastPort *rp)
 {
+    /* Fontconfig owns one configuration per process, shared by the
+       Pango font maps of all tasks. Never finalize it per layout. */
+    static gsize registered;
+    if (g_once_init_enter(&registered))
+    {
+        on_exit(finish_fonts, NULL);
+        g_once_init_leave(&registered, 1);
+    }
+
     PangoContext *context = pango_font_map_create_context(pango_cairo_font_map_get_default());
     BOOL fixed = !(rp->Font->tf_Flags & FPF_PROPORTIONAL);
     PangoFontDescription *font = pango_font_description_from_string(fixed ? "Monospace" : "Sans");

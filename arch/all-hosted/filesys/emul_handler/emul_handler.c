@@ -392,7 +392,7 @@ static SIPTR examine(struct emulbase *emulbase, struct filehandle *fh,
     fib->fib_EntryType = ead->ed_Type;
 #ifdef AXRT_FIB_SIZE64
     {
-        UQUAD size = DoEntrySize64(emulbase, fh);
+        UQUAD size = DoEntrySize64(emulbase, fh, fib);
 
         SetFibSize64(fib, size);
         fib->fib_NumBlocks = (size + 512 - 1) / 512 > 0x7FFFFFFF ? 0x7FFFFFFF : (size + 512 - 1) / 512;
@@ -1446,7 +1446,7 @@ static void handlePacket(struct emulbase *emulbase, struct filehandle *fhv, stru
     case ACTION_GET_FILE_SIZE64:
         fh = FH_FROM(dp->dp_Arg1);
         if (fh->type == FHD_FILE) {
-            Res1 = DoEntrySize64(emulbase, fh);
+            Res1 = DoEntrySize64(emulbase, fh, NULL);
             Res2 = 0;
         } else {
             Res1 = -1;

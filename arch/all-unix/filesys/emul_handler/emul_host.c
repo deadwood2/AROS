@@ -161,6 +161,17 @@ static mode_t prot_a2u(ULONG protect)
 
 /*********************************************************************************************/
 
+#ifdef AXRT_FIB_SIZE64
+/* After the 12-byte size record, export the Unix mode in host byte order.
+   fib_Protection cannot represent setuid and setgid. */
+static void SetFibMode(struct FileInfoBlock *fib, mode_t mode)
+{
+    ULONG value = 0x4d4f0000 | (mode & 07777);
+
+    CopyMem(&value, &fib->fib_Reserved[12], sizeof(value));
+}
+#endif
+
 /* Make AROS protection bits out of unix protection bits. */
 static ULONG prot_u2a(mode_t protect)
 {
@@ -1475,6 +1486,7 @@ examine:
 #endif
 #ifdef AXRT_FIB_SIZE64
     SetFibSize64(FIB, st.st_size);
+    SetFibMode(FIB, st.st_mode);
 #else
     FIB->fib_Size       = st.st_size;
 #endif
@@ -1870,12 +1882,14 @@ void SetFibSize64(struct FileInfoBlock *fib, UQUAD size)
     CopyMem(&size, &fib->fib_Reserved[sizeof(magic)], sizeof(size));
 }
 
-UQUAD DoEntrySize64(struct emulbase *emulbase, struct filehandle *fh)
+UQUAD DoEntrySize64(struct emulbase *emulbase, struct filehandle *fh, struct FileInfoBlock *fib)
 {
     struct stat st;
 
     if (stat_path(emulbase, (STRPTR)fh->hostname, &st))
         return 0;
+    if (fib)
+        SetFibMode(fib, st.st_mode);
     return st.st_size;
 }
 #endif
