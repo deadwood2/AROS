@@ -214,6 +214,27 @@ VOID int_closewindow(struct CloseWindowActionMsg *msg,
 /******************************************************************************/
 
 
+/* The active window closes: find out which window to make active now. A window
+   manager gives the focus to the next window itself, maybe to one of another
+   program. Without it, we first check whether we have a "parent", which is a
+   window that was open before the one we're closing. Otherwise, we find out
+   which was the latest one, and activate it. It's debatable whether this is
+   the best policy, but this is how AmigaOS(TM) does it. */
+static VOID ActivateNextWindow(struct Window *window, struct IntuitionBase *IntuitionBase)
+{
+    struct Window *next = window->Parent;
+
+    if (askwm())
+        return;
+
+    if (!next)
+        for (next = window->Descendant; next && next->Descendant; next = next->Descendant)
+            ;
+
+    if (next && !IsXWindowMinimized(next, IntuitionBase))
+        ActivateWindow(next);
+}
+
 /* This is called from the intuition input handler */
 VOID int_closewindow(struct CloseWindowActionMsg *msg,
                      struct IntuitionBase *IntuitionBase)
@@ -225,6 +246,7 @@ VOID int_closewindow(struct CloseWindowActionMsg *msg,
     struct Screen   *screen;
     struct IIHData  *iihd;
     ULONG            lock;
+    BOOL             was_active;
 
     D(bug("CloseWindow (%p)\n", msg->window));
 
@@ -287,7 +309,10 @@ VOID int_closewindow(struct CloseWindowActionMsg *msg,
 
     lock = LockIBase (0);
 
-    if (msg->window == IntuitionBase->ActiveWindow)
+    /* No active window at all does not mean that this one was: the user may
+       work in a window of another program */
+    was_active = (msg->window == IntuitionBase->ActiveWindow);
+    if (was_active)
         IntuitionBase->ActiveWindow = NULL;
     if (msg->window == iihd->NewActWindow) iihd->NewActWindow = NULL;
 
@@ -316,26 +341,8 @@ VOID int_closewindow(struct CloseWindowActionMsg *msg,
     if (msg->window->Parent)
         msg->window->Parent->Descendant = msg->window->Descendant;
     
-    /* Was this the active msg->window? */
-    if (!IntuitionBase->ActiveWindow) {
-        /* If so, we need to find out which msg->window to make
-           active now. We first check whether we have a "parent",
-           which is a msg->window that was open before the one we're closing. */
-        if (msg->window->Parent)
-            if (!IsXWindowMinimized(msg->window->Parent, IntuitionBase))
-            ActivateWindow (msg->window->Parent);
-        else {
-            /* Otherwise, we find out which was the latest one, and activate it.
-               It's debatable whether this is the best policy, but this is how
-               AmigaOS(TM) does it.  */
-            if ((wincur = msg->window->Descendant)) {
-                for (;wincur->Descendant; wincur = wincur->Descendant)
-                    ;
-                if (!IsXWindowMinimized(wincur, IntuitionBase))
-                ActivateWindow(wincur);
-            }
-        }
-    }
+    if (was_active)
+        ActivateNextWindow(msg->window, IntuitionBase);
 
     /* Make sure the Screen's msg->window list is still valid */
     winprev_ptr = &msg->window->WScreen->FirstWindow;

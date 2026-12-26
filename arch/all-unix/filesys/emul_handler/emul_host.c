@@ -477,17 +477,29 @@ static inline int nocase_rename(struct emulbase *emulbase, char *oldpath, char *
 
 /*-------------------------------------------------------------------------------------------*/
 
-static inline int nocase_chmod(struct emulbase *emulbase, char *path, mode_t mode)
+#ifdef AXRT_XATTR
+static LONG write_protection(const char *path, ULONG prot)
 {
-    int ret;
+    char value[16], old[16];
+    ULONG extra = prot & PROT_EXTRA_MASK;
+    ssize_t n = getxattr(path, XATTR_PROTECTION, old, sizeof(old));
 
-    fixcase(emulbase, path);
-
-    ret = emulbase->pdata.SysIFace->chmod(path, mode);
-    AROS_HOST_BARRIER
-    
-    return ret;
+    if (extra)
+    {
+        int len = snprintf(value, sizeof(value), "%x", (unsigned)extra);
+        if (n == len && !memcmp(old, value, len))
+            return 0;
+        if (setxattr(path, XATTR_PROTECTION, value, len, 0))
+            return errno_u2a(errno);
+    }
+    else if (!(n < 0 && (errno == ENODATA || errno == ENOTSUP)))
+    {
+        if (removexattr(path, XATTR_PROTECTION) && errno != ENODATA && errno != ENOTSUP)
+            return errno_u2a(errno);
+    }
+    return 0;
 }
+#endif
 
 /*-------------------------------------------------------------------------------------------*/
 
@@ -931,22 +943,27 @@ LONG DoDelete(struct emulbase *emulbase, char *name)
 LONG DoChMod(struct emulbase *emulbase, char *filename, ULONG prot)
 {
     LONG ret;
-    
+    mode_t mode = prot_a2u(prot);
+#ifdef AXRT_XATTR
+    LONG attr = 0;
+#endif
+
     HostLib_Lock();
 
-    ret = nocase_chmod(emulbase, filename, prot_a2u(prot));
+    fixcase(emulbase, filename);
+#ifdef AXRT_XATTR
+    /* A user attribute needs write access. Update it before removing
+       owner write permission and after restoring it. */
+    if (!(mode & S_IWUSR))
+        attr = write_protection(filename, prot);
+#endif
+    ret = emulbase->pdata.SysIFace->chmod(filename, mode);
+    AROS_HOST_BARRIER
     if (ret)
         ret = err_u2a(emulbase);
 #ifdef AXRT_XATTR
-    else if (prot & PROT_EXTRA_MASK)
-    {
-        char buf[16];
-
-        snprintf(buf, sizeof(buf), "%x", (unsigned)(prot & PROT_EXTRA_MASK));
-        setxattr(filename, XATTR_PROTECTION, buf, strlen(buf), 0);
-    }
     else
-        removexattr(filename, XATTR_PROTECTION);
+        ret = (mode & S_IWUSR) ? write_protection(filename, prot) : attr;
 #endif
 
     HostLib_Unlock();

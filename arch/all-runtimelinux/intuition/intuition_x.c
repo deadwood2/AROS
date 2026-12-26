@@ -535,7 +535,7 @@ static VOID sendxevent(XEvent *event, struct IntuitionBase *IntuitionBase)
  * quit). Asked each time, as a window manager may start or stop while the
  * program runs.
  */
-static BOOL askwm(void)
+BOOL askwm(void)
 {
     Display *xd = sendeventxd;
     Atom check, type = None;

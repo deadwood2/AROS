@@ -17,6 +17,7 @@ VOID StartupIntuitionX(struct IntuitionBase *IntuitionBase);
 VOID HandleFromX11(struct IntuitionBase *IntuitionBase);
 struct Layer *WhichLayer_X11(struct Layer_Info *li, LONG x, LONG y, struct IntuitionBase *IntuitionBase);
 
+BOOL askwm(void);
 VOID SendToWM_Close(struct Window *win, struct IntuitionBase *IntuitionBase);
 VOID SendToWM_Activate(struct Window *win, struct IntuitionBase *IntuitionBase);
 VOID SendToWM_Restack(struct Window *win, WORD topbottom, struct IntuitionBase *IntuitionBase);

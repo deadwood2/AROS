@@ -35,6 +35,9 @@ static void finish_fonts(int status, void *data)
 {
     (void)status;
     (void)data;
+    /* exit() skips the calling thread's TLS destructors. Release its
+       Pango font map while the Fontconfig configuration is still live. */
+    pango_cairo_font_map_set_default(NULL);
     FcFini();
 }
 
