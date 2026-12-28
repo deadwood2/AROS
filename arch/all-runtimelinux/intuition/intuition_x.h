@@ -31,8 +31,9 @@ VOID SendToWM_SetScreenBarTitle(struct Window *win, struct IntuitionBase *Intuit
 VOID SetXWindowTitle(struct Window *win, struct IntuitionBase *IntuitionBase);
 
 /* gadgets: the gadget list given to OpenWindow() (WA_Gadgets), which
-   Intuition adds to the window only after this call */
-VOID OpenXWindow(struct Window *win, struct Gadget *gadgets, struct BitMap **windowBitMap,
+   Intuition adds to the window only after this call. hidden: the window
+   was opened with WA_Hidden and its X window stays unmapped */
+VOID OpenXWindow(struct Window *win, struct Gadget *gadgets, BOOL hidden, struct BitMap **windowBitMap,
     struct Layer_Info **layerInfo, struct IntuitionBase *IntuitionBase, struct GfxBase *GfxBase,
     struct LayersBase * LayersBase);
 VOID XWindowLimits(struct Window *win, struct IntuitionBase *IntuitionBase);

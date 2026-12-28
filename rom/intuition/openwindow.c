@@ -1346,7 +1346,12 @@ static VOID int_openwindow(struct OpenWindowActionMsg *msg,
     if (w->Width == 0) w->Width = 1;
     if (w->Height == 0) w->Height = 1;
 
-    OpenXWindow(w, msg->gadgets, &windowBitMap, &layerInfo, IntuitionBase, GfxBase, LayersBase);
+    OpenXWindow(w, msg->gadgets, invisible, &windowBitMap, &layerInfo, IntuitionBase, GfxBase, LayersBase);
+
+    /* AxRT: a window opened with WA_Hidden has an X window that is not on the
+       screen. Its layers are those of any other window: the program draws in
+       it, and Intuition moves and sizes it, as usual */
+    invisible = FALSE;
 
 #ifdef SKINS
     //install transp layer hook!

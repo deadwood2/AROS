@@ -913,7 +913,7 @@ struct Layer *WhichLayer_X11(struct Layer_Info *li, LONG x, LONG y, struct Intui
    adds (NOTY_WINBACKGROUND); NULL for a window that keeps its size */
 static void int_completewindowopening(Window xw, struct BitMap *bm, WORD width, WORD height,
         struct BitMap **windowBitMap, struct Layer_Info **layerInfo, const unsigned long *background,
-        struct IntuitionBase *IntuitionBase)
+        BOOL hidden, struct IntuitionBase *IntuitionBase)
 {
     struct MsgPort *port;
     struct intuixchng *intuixchng = (struct intuixchng *)GetPrivIBase(IntuitionBase)->intuixchng;
@@ -960,7 +960,10 @@ static void int_completewindowopening(Window xw, struct BitMap *bm, WORD width, 
      * NOTY_WINCREATE call (X11BM_InitPM->X11BM_NotifyFB). Sending the NOTY_MAPWINDOW message
      * will map the window reply. We will only continue once window is mapped (WaitPort below)
      * NOTE: this sequence requires OPTION_DELAYXWINMAPPING set in x11gfx.hidd.
+     * A window opened with WA_Hidden stays unmapped: the program draws in it and
+     * shows its contents some other way.
      */
+    if (!hidden)
     {
         port = CreateMsgPort();
         struct notify_msg msg;
@@ -1016,7 +1019,7 @@ VOID OpenScreenBarXWindow(struct BitMap *screenBitmap, struct BitMap **barBitMap
     Atom value = atoms[ATOM__NET_WM_WINDOW_TYPE_DESKTOP];
     XChangeProperty(xd, xw, atoms[ATOM__NET_WM_WINDOW_TYPE], XA_ATOM, 32, PropModeReplace, (unsigned char *) &value, 1);
 
-    int_completewindowopening(xw, screenBitmap, width, height, barBitMap, layerInfo, NULL, IntuitionBase);
+    int_completewindowopening(xw, screenBitmap, width, height, barBitMap, layerInfo, NULL, FALSE, IntuitionBase);
 }
 
 /* Window title for the window manager and the panel: WM_NAME and
@@ -1113,7 +1116,7 @@ static unsigned long WindowBackgroundPixel(Display *xd, int xs, struct Screen *s
     return colour.pixel;
 }
 
-VOID OpenXWindow(struct Window *win, struct Gadget *gadgets, struct BitMap **windowBitMap,
+VOID OpenXWindow(struct Window *win, struct Gadget *gadgets, BOOL hidden, struct BitMap **windowBitMap,
         struct Layer_Info **layerInfo, struct IntuitionBase *IntuitionBase, struct GfxBase *GfxBase,
         struct LayersBase * LayersBase)
 {
@@ -1275,7 +1278,7 @@ VOID OpenXWindow(struct Window *win, struct Gadget *gadgets, struct BitMap **win
     }
 
     int_completewindowopening(xw, win->WScreen->RastPort.BitMap, win->Width, win->Height, windowBitMap, layerInfo,
-            &background, IntuitionBase);
+            &background, hidden, IntuitionBase);
 
     IW(win)->XWindow = xw;
 
