@@ -51,6 +51,15 @@ struct windecor_data
 #define CHANGE_SIZE_CHANGE      1 /* Whole gadget area has changed */
 #define CHANGE_NO_SIZE_CHANGE   2 /* Size remained the same, contents has changed */
 
+/* AxRuntime: what was drawn from an earlier skin does not count as cached */
+static VOID DropCachesOfOldSkin(struct WindowData *wd)
+{
+    if (wd->generation == DecorGeneration)
+        return;
+    wd->generation = DecorGeneration;
+    wd->vert.width = wd->horiz.width = wd->tbar.width = wd->tbarshape.width = 0;
+}
+
 static ULONG HasPropGadgetChanged(struct CachedPropGadget *cached, struct wdpDrawBorderPropKnob *msg)
 {
     /* More restrictive tests */
@@ -905,6 +914,8 @@ static IPTR windecor_draw_winborder(Class *cl, Object *obj, struct wdpDrawWinBor
     D(bug("[Decoration:Win] %s(0x%p)\n", __func__, obj);)
     D(bug("[Decoration:Win] %s: window @ 0x%p\n", __func__, window);)
 
+    DropCachesOfOldSkin(wd);
+
     if (wd->img_border_normal->ok)
         ni = wd->img_border_normal;
 
@@ -1511,6 +1522,8 @@ static IPTR windecor_draw_borderpropknob(Class *cl, Object *obj, struct wdpDrawB
         return DoSuperMethodA(cl, obj, (Msg)msg);
     }
 
+    DropCachesOfOldSkin(wd);
+
     /* Detect change in gadget dimensions (which needs to trigger redraw) */
     if ((pi->Flags & FREEVERT) != 0)
     {
@@ -1867,6 +1880,7 @@ static IPTR windecor_windowshape(Class *cl, Object *obj, struct wdpWindowShape *
 
     if (data->dc->BarMasking)
     {
+        DropCachesOfOldSkin(wd);
         if (HasTitleBarShapeChanged(&wd->tbarshape, window) != CHANGE_NO_CHANGE)
         {
             struct  NewLUT8ImageContainer *shape;
@@ -1963,6 +1977,7 @@ static IPTR windecor_initwindow(Class *cl, Object *obj, struct wdpInitWindow *ms
     wd->ActivePen = sd->ActivePen;
     wd->DeactivePen = sd->DeactivePen;
     
+    wd->generation = DecorGeneration;
     wd->vert.bm = NULL;
     wd->horiz.bm = NULL;
 
@@ -2008,6 +2023,8 @@ static IPTR windecor_exitwindow(Class *cl, Object *obj, struct wdpExitWindow *ms
 static IPTR windecor_dispatcher(struct IClass *cl, Object *obj, Msg msg)
 {
     IPTR retval;
+
+    ObtainSemaphoreShared(&DecorLock);
 
     switch(msg->MethodID)
     {
@@ -2063,6 +2080,8 @@ static IPTR windecor_dispatcher(struct IClass *cl, Object *obj, Msg msg)
             retval = DoSuperMethodA(cl, obj, msg);
             break;
     }
+
+    ReleaseSemaphore(&DecorLock);
 
     return retval;
 }

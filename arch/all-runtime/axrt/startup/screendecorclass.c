@@ -20,8 +20,6 @@
 #include "drawfuncs.h"
 #include "config.h"
 
-#define SETIMAGE_SCR(id) sd->di->img_##id = CreateNewImageContainerMatchingScreen(data->di->img_##id, truecolor, screen)
-
 #define CHILDPADDING 1
 
 struct scrdecor_data
@@ -457,6 +455,73 @@ static IPTR scrdecor_layoutscrgadgets(Class *cl, Object *obj, struct sdpLayoutSc
     return TRUE;
 }
 
+struct SignalSemaphore DecorLock;
+ULONG DecorGeneration = 1;
+
+static struct MinList OpenScreens;
+
+void InitDecorLock(void)
+{
+    InitSemaphore(&DecorLock);
+    NewList((struct List *)&OpenScreens);
+}
+
+static struct DecorImages *ImagesMatchingScreen(struct DecorImages *di, BOOL truecolor, struct Screen *screen)
+{
+    struct DecorImages *out = NewImages();
+    struct NewImage **from = (struct NewImage **)di, **to = (struct NewImage **)out;
+    ULONG i;
+
+    for (i = 0; i < DECORIMAGES; i++)
+        to[i] = CreateNewImageContainerMatchingScreen(from[i], truecolor, screen);
+    return out;
+}
+
+/*
+ * This depends on openwindow.c adding font height to w->BorderTop.
+ * It allows the window title bar to grow when font is bigger than decoration defined height
+ */
+static LONG TitleBarSpace(struct DecorConfig *dc, LONG fontheight)
+{
+    if ((fontheight + 2) > dc->BarHeight)
+        return 1;
+    return dc->BarHeight - 1 - fontheight;
+}
+
+void SwapImages(struct DecorImages *a, struct DecorImages *b)
+{
+    struct NewImage **first = (struct NewImage **)a, **second = (struct NewImage **)b, image;
+    ULONG i;
+
+    for (i = 0; i < DECORIMAGES; i++)
+    {
+        if (first[i] == NULL)
+            continue;
+        image = *first[i];
+        *first[i] = *second[i];
+        *second[i] = image;
+    }
+}
+
+/* Called with DecorLock held exclusively. A window opened from now on takes
+   the borders of the new skin, an open one keeps the sizes it has. */
+void ChangeScreens(struct DecorConfig *dc, struct DecorImages *di)
+{
+    struct ScreenData *sd;
+
+    ForeachNode(&OpenScreens, sd)
+    {
+        struct DecorImages *images = ImagesMatchingScreen(di, sd->truecolor, sd->screen);
+
+        SwapImages(sd->di, images);
+        FreeImages(images);
+        sd->screen->WBorTop = TitleBarSpace(dc, sd->fontheight);
+        sd->screen->WBorLeft = dc->LeftBorder;
+        sd->screen->WBorRight = dc->RightBorder;
+        sd->screen->WBorBottom = dc->BottomBorder;
+    }
+}
+
 static IPTR scrdecor_initscreen(Class *cl, Object *obj, struct sdpInitScreen *msg)
 {
     struct scrdecor_data *data = INST_DATA(cl, obj);
@@ -467,19 +532,11 @@ static IPTR scrdecor_initscreen(Class *cl, Object *obj, struct sdpInitScreen *ms
 
     BOOL truecolor = sd->truecolor;
 
-    /*
-     * This depends on openwindow.c adding font height to w->BorderTop.
-     * It allows the window title bar to grow when font is bigger than decoration defined height
-     */
-    if ((msg->sdp_FontHeight + 2) > data->dc->BarHeight)
-        msg->sdp_WBorTop = 1;
-    else
-        msg->sdp_WBorTop = data->dc->BarHeight - 1 - msg->sdp_FontHeight;
-
     /* Allow scaling title bar above decoration defined height */
     msg->sdp_BarHeight = msg->sdp_FontHeight > (data->dc->SBarHeight - 1) ? msg->sdp_FontHeight : (data->dc->SBarHeight - 1);
 
     msg->sdp_BarHBorder = 1;
+    msg->sdp_WBorTop = TitleBarSpace(data->dc, msg->sdp_FontHeight);
     msg->sdp_WBorLeft = data->dc->LeftBorder;
     msg->sdp_WBorRight = data->dc->RightBorder;
     msg->sdp_WBorBottom = data->dc->BottomBorder;
@@ -497,37 +554,7 @@ static IPTR scrdecor_initscreen(Class *cl, Object *obj, struct sdpInitScreen *ms
     /* Make sure a structure is always generated even if there is no image
        That was the assumption of previous code :/ */
 
-    sd->di = NewImages();
-
-    SETIMAGE_SCR(sdepth);
-    SETIMAGE_SCR(sbarlogo);
-    SETIMAGE_SCR(stitlebar);
-
-    SETIMAGE_SCR(size);
-    SETIMAGE_SCR(close);
-    SETIMAGE_SCR(depth);
-    SETIMAGE_SCR(zoom);
-    SETIMAGE_SCR(up);
-    SETIMAGE_SCR(down);
-    SETIMAGE_SCR(left);
-    SETIMAGE_SCR(right);
-    SETIMAGE_SCR(mui);
-    SETIMAGE_SCR(popup);
-    SETIMAGE_SCR(snapshot);
-    SETIMAGE_SCR(iconify);
-    SETIMAGE_SCR(lock);
-    SETIMAGE_SCR(winbar_normal);
-    SETIMAGE_SCR(border_normal);
-    SETIMAGE_SCR(border_deactivated);
-    SETIMAGE_SCR(verticalcontainer);
-    SETIMAGE_SCR(verticalknob);
-    SETIMAGE_SCR(horizontalcontainer);
-    SETIMAGE_SCR(horizontalknob);
-
-    SETIMAGE_SCR(menu);
-    SETIMAGE_SCR(amigakey);
-    SETIMAGE_SCR(menucheck);
-    SETIMAGE_SCR(submenu);
+    sd->di = ImagesMatchingScreen(data->di, truecolor, screen);
 
     /* Set pointers to converted images */
     sd->img_sdepth      = sd->di->img_sdepth;
@@ -538,6 +565,10 @@ static IPTR scrdecor_initscreen(Class *cl, Object *obj, struct sdpInitScreen *ms
     sd->img_menucheck   = sd->di->img_menucheck;
     sd->img_submenu     = sd->di->img_submenu;
 
+    sd->screen = screen;
+    sd->fontheight = msg->sdp_FontHeight;
+    AddTail((struct List *)&OpenScreens, (struct Node *)&sd->node);
+
     return TRUE;
 }
 
@@ -545,6 +576,7 @@ static IPTR scrdecor_exitscreen(Class *cl, Object *obj, struct sdpExitScreen *ms
 {
     struct ScreenData *sd = (struct ScreenData *)msg->sdp_UserBuffer;
 
+    Remove((struct Node *)&sd->node);
     FreeImages(sd->di);
 
     return TRUE;
@@ -556,6 +588,11 @@ static IPTR scrdecor_dispatcher(struct IClass *cl, Object *obj, Msg msg)
 {
     IPTR retval;
   
+    if (msg->MethodID == SDM_INITSCREEN || msg->MethodID == SDM_EXITSCREEN)
+        ObtainSemaphore(&DecorLock);
+    else
+        ObtainSemaphoreShared(&DecorLock);
+
     switch(msg->MethodID)
     {
         case OM_NEW:
@@ -602,6 +639,8 @@ static IPTR scrdecor_dispatcher(struct IClass *cl, Object *obj, Msg msg)
             retval = DoSuperMethodA(cl, obj, msg);
             break;
     }
+
+    ReleaseSemaphore(&DecorLock);
 
     return retval;
 }

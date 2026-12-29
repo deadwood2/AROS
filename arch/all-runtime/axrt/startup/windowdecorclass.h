@@ -78,6 +78,7 @@ struct  WindowData
 
     WORD   closewidth, depthwidth, zoomwidth;
     BOOL   truecolor;
+    ULONG  generation;  /* AxRuntime: the DecorGeneration of the caches below */
     
     /* Cached bitmaps used to improve speed of redrawing of decorated window */
     struct CachedPropGadget     vert;

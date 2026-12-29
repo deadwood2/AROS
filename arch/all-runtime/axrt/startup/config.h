@@ -189,6 +189,8 @@ struct DecorImages
     struct NewImage *img_submenu;
 };
 
+#define DECORIMAGES (sizeof(struct DecorImages) / sizeof(struct NewImage *))
+
 struct DecorImages * NewImages();
 struct DecorImages * LoadImages(struct DecorConfig * dc);
 void FreeImages(struct DecorImages * dc);

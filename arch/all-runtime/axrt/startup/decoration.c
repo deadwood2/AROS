@@ -192,6 +192,61 @@ static void AssignThemeFromEnvironment(void)
         UnLock(lock);
 }
 
+static BOOL SameImages(struct DecorImages *a, struct DecorImages *b)
+{
+    struct NewImage **first = (struct NewImage **)a, **second = (struct NewImage **)b;
+    ULONG i;
+
+    for (i = 0; i < DECORIMAGES; i++)
+    {
+        if ((first[i] == NULL) != (second[i] == NULL))
+            return FALSE;
+    }
+    return TRUE;
+}
+
+/* intuition/extensions.h. The new configuration and images take the place of
+   those in use, which the caller frees */
+static void ReplaceSkin(struct DecorConfig *dc, struct DecorImages *di)
+{
+    struct DecorConfig old;
+
+    ObtainSemaphore(&DecorLock);
+    ChangeScreens(dc, di);
+    SwapImages(basedecor->di, di);
+    old = *basedecor->dc;
+    *basedecor->dc = *dc;
+    *dc = old;
+    DecorGeneration++;
+    ReleaseSemaphore(&DecorLock);
+}
+
+__attribute__((visibility("default"))) BOOL ChangeWindowSkin(CONST_STRPTR path)
+{
+    BPTR lock = Lock(path, SHARED_LOCK);
+    struct DecorConfig *dc;
+    struct DecorImages *di;
+    BOOL changed = FALSE;
+
+    if (lock == BNULL)
+        return FALSE;
+    dc = LoadConfig((STRPTR)path);
+    di = LoadImages(dc);
+    if (basedecor != NULL && di != NULL && dc->BarHeight > 0 && SameImages(basedecor->di, di))
+    {
+        ReplaceSkin(dc, di);
+        changed = TRUE;
+        if (AssignLock("THEME", lock))
+            lock = BNULL;
+    }
+    if (di != NULL)
+        FreeImages(di);
+    FreeConfig(dc);
+    if (lock != BNULL)
+        UnLock(lock);
+    return changed;
+}
+
 int main_Decoration(void)
 {
     struct  NewDecorator *decor;
@@ -199,6 +254,7 @@ int main_Decoration(void)
 
     IPTR rd_Args[] = {0, 0, };
 
+    InitDecorLock();
     AssignThemeFromEnvironment();
 
     // struct RDArgs *args, *newargs;

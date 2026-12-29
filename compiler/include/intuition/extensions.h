@@ -6,6 +6,8 @@
     $Id$
 */
 
+#include <exec/types.h>
+
 /*** Sysiclass **************************************************************/
 /*= SYSIA_Which ============================================================*/
 #define ICONIFYIMAGE             (0x12L)
@@ -43,6 +45,15 @@
    in the window title. The application's title returns when the drag ends. */
 #define WA_ShowResizeSize                       (TAG_USER + 0x41585201)
 
+
+/* AxRuntime: gives the windows of this program the skin at path, an AmigaDOS
+   path as in AXRT_THEME; THEME: leads there from then on. A window opened
+   afterwards has the borders of the new skin. An open one keeps their sizes
+   and shows the new images when its frame is drawn next (RefreshWindowFrame()
+   or a change of the active window). FALSE, and nothing changed: there is no
+   complete skin at path, or one with other images than the skin in use.
+   Only for a process, not for a task. */
+BOOL ChangeWindowSkin(CONST_STRPTR path);
 
 /*= WA_ExtraTitlebarGadgets ================================================*/
 /*- Flags ------------------------------------------------------------------*/

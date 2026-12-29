@@ -303,6 +303,8 @@ static IPTR menudecor_dispatcher(struct IClass *cl, Object *obj, Msg msg)
 {
     IPTR retval;
 
+    ObtainSemaphoreShared(&DecorLock);
+
     switch(msg->MethodID)
     {
         case OM_NEW:
@@ -341,6 +343,8 @@ static IPTR menudecor_dispatcher(struct IClass *cl, Object *obj, Msg msg)
             retval = DoSuperMethodA(cl, obj, msg);
             break;
     }
+
+    ReleaseSemaphore(&DecorLock);
 
     return retval;
 }

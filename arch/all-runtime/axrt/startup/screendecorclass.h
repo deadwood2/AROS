@@ -9,10 +9,19 @@
 #include <intuition/intuition.h>
 #include <intuition/classes.h>
 
+#include <exec/semaphores.h>
+
 #include "newimage.h"
+
+struct DecorConfig;
+struct DecorImages;
 
 struct ScreenData
 {
+    struct MinNode   node;      /* AxRuntime: in the list of open screens */
+    struct Screen   *screen;
+    LONG             fontheight;
+
     /* These are default decorator images translated to depth/attributes of screen
        on which the decorator is used. WindowData and MenuData points into these
        objects */
@@ -41,4 +50,16 @@ struct ScreenData
 #define SDA_TitleChild     0x20005
 
 struct IClass * MakeScreenDecorClass();
+
+/* AxRuntime: the skin of open screens and windows can change (see
+   ChangeWindowSkin()). Every method of the three classes holds the lock
+   shared; the change holds it exclusively, and so do the methods for a
+   screen that opens or closes. Pointers to a configuration and to an image
+   stay valid; what they point to changes. */
+extern struct SignalSemaphore DecorLock;
+extern ULONG DecorGeneration;       /* counts the changes */
+
+void InitDecorLock(void);
+void ChangeScreens(struct DecorConfig *dc, struct DecorImages *di);
+void SwapImages(struct DecorImages *a, struct DecorImages *b);
 #endif
