@@ -19,7 +19,7 @@ BPTR __OpenIcon_WB(CONST_STRPTR name, LONG mode, struct IconBase *IconBase)
     BPTR  file       = BNULL;
     ULONG nameLength = strlen(name);
        
-    if (name[nameLength - 1] == ':')
+    if (nameLength && name[nameLength - 1] == ':')
     {
         BPTR lock = Lock(name, ACCESS_READ);
         
