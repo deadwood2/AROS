@@ -65,6 +65,7 @@ void __fs_fsset_sync_unix_aros(fd_set *_unix, fd_set *_aros, int arosmaxfd);
     fd_set a_u_readfds;
     fd_set a_u_writefds;
     fd_set a_u_errorfds;
+    fd_set _treadfds, _twritefds, _terrorfds;
 
     /* Timeout handling: >0, 0, NULL
         if > 0, loop for timeoutiters iterations of ITER_SLEEP length
@@ -101,7 +102,6 @@ void __fs_fsset_sync_unix_aros(fd_set *_unix, fd_set *_aros, int arosmaxfd);
         struct timeval _t;
         _t.tv_sec  = 0;
         _t.tv_usec = (timeout == NULL || timeoutiters > 0) ? ITER_SLEEP : 0;
-        fd_set _treadfds, _twritefds, _terrorfds;
         FD_ZERO(&_treadfds); FD_ZERO(&_twritefds); FD_ZERO(&_terrorfds);
         if (readfds) _treadfds      = *pread;
         if (writefds) _twritefds    = *pwrite;
@@ -109,19 +109,14 @@ void __fs_fsset_sync_unix_aros(fd_set *_unix, fd_set *_aros, int arosmaxfd);
 
         __selectresult = select(maxfd + 1, &_treadfds, &_twritefds, &_terrorfds, &_t);
         if (sigmask)
-            rcvd = SetSignal(0L, *sigmask);
+            rcvd = SetSignal(0L, *sigmask) & *sigmask;
 
+        /*
+         * If select timeouts, __selectresult = 0, if found FDs, __selectresult is > 0
+         * In both cases the value is good for returning even if there was signal raised
+         */
         if (rcvd != 0 || __selectresult != 0)
-        {
             cont = FALSE;
-            /* 
-             * If select timeouts, __selectresult = 0, if found FDs, __selectresult is > 0
-             * In both cases the value is good for returning even if there was signal raised
-             */
-            if (readfds)    *pread = _treadfds;
-            if (writefds)   *pwrite = _twritefds;
-            if (exceptfds)  *perror = _terrorfds;
-        }
 
         if (timeout)
         {
@@ -131,8 +126,13 @@ void __fs_fsset_sync_unix_aros(fd_set *_unix, fd_set *_aros, int arosmaxfd);
 
     } while (cont);
 
+    /* After a timeout or a signal the sets are empty, as after select() */
+    if (readfds)    *pread = _treadfds;
+    if (writefds)   *pwrite = _twritefds;
+    if (exceptfds)  *perror = _terrorfds;
+
     if (__selectresult >= 0 && sigmask)
-        *sigmask &= rcvd;
+        *sigmask = rcvd;
 
     if (SocketBase->sb_Flags & SB_FLAG_CLIENT_IS_AROS_PROGRAM)
     {
