@@ -1879,6 +1879,24 @@ static struct Gadget *Process_RawMouse(struct InputEvent *ie, struct IIHData *ii
 /*                                                                                      */
 /****************************************************************************************/
 
+/* The window that is active for this event: the one under the mouse for a
+   click, or the one that got the focus while a gadget was active */
+static struct Window *WindowToActivate(struct InputEvent *ie, struct IIHData *iihdata, struct Screen *screen,
+                                       ULONG *stitlebarhit, struct IntuitionBase *IntuitionBase)
+{
+    struct Window *w = iihdata->FocusWindow ? iihdata->FocusWindow : IntuitionBase->ActiveWindow;
+
+    iihdata->FocusWindow = NULL;
+    if (ie->ie_Class == IECLASS_RAWMOUSE && ie->ie_Code == SELECTDOWN)
+    {
+        w = FindActiveWindow(ie, screen, stitlebarhit, IntuitionBase);
+        DEBUG_CLICK(bug("iih:New active window: %p\n", w));
+    }
+    return w;
+}
+
+/****************************************************************************************/
+
 AROS_UFH2(struct InputEvent *, IntuiInputHandler,
           AROS_UFHA(struct InputEvent *,      oldchain,       A0),
           AROS_UFHA(struct IIHData *,         iihdata,        A1)
@@ -2020,11 +2038,7 @@ AROS_UFH2(struct InputEvent *, IntuiInputHandler,
             /* lock = LockIBase(0UL); */
 
             old_w = w;
-            if (ie->ie_Class == IECLASS_RAWMOUSE && ie->ie_Code == SELECTDOWN)
-            {
-                w = FindActiveWindow(ie, screen, &stitlebarhit, IntuitionBase);
-                DEBUG_CLICK(bug("iih:New active window: %p\n", w));
-            }
+            w = WindowToActivate(ie, iihdata, screen, &stitlebarhit, IntuitionBase);
 
             if ( w != old_w )
             {

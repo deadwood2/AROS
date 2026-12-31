@@ -18,6 +18,7 @@
 #include <dos/hostnames.h>
 
 #include "intuition_intern.h"
+#include "inputhandler.h"
 #include "intuition_x.h"
 
 
@@ -199,9 +200,22 @@ static BOOL LaterPosSize(struct List *list, Window xwindow)
     return FALSE;
 }
 
+/* The window with the focus becomes active. int_activatewindow() refuses that
+   while a gadget of another window is active: the input handler then ends the
+   gadget, as it does for a click in this window, or waits until the mouse
+   lets a gadget of the window frame go */
+static VOID ActivateFocusWindow(struct Window *win, struct IIHData *iihdata, struct IntuitionBase *IntuitionBase)
+{
+    if (iihdata->ActiveGadget && iihdata->GadgetInfo.gi_Window != win)
+        iihdata->FocusWindow = win;
+    else
+        int_activatewindowcall(win, IntuitionBase);
+}
+
 VOID HandleFromX11(struct IntuitionBase *IntuitionBase)
 {
     struct MsgPort *port = ((struct intuixchng *)GetPrivIBase(IntuitionBase)->intuixchng)->intuition_port;
+    struct IIHData *iihdata = (struct IIHData *)GetPrivIBase(IntuitionBase)->InputHandler->is_Data;
     struct FromX11Msg *msg;
     struct List batch;
 
@@ -312,12 +326,13 @@ VOID HandleFromX11(struct IntuitionBase *IntuitionBase)
         }
         case(FROMX11_FOCUS):
         {
+            iihdata->FocusWindow = NULL;
             if (win)
             {
                 /* Check for WINDOWACTIVE flag. By the time roundtrip completed, window state might have changed */
                 if ((msg->In) && !(win->Flags & WFLG_WINDOWACTIVE))
                 {
-                    int_activatewindowcall(win, IntuitionBase);
+                    ActivateFocusWindow(win, iihdata, IntuitionBase);
                 }
                 if ((!msg->In) && (win->Flags & WFLG_WINDOWACTIVE))
                 {

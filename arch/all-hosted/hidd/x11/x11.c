@@ -46,6 +46,11 @@ VOID X11BM_FillPMRect(OOP_Class *cl, OOP_Object *o, GC *gc, unsigned long pixel,
 
 #define XTASK_STACKSIZE 100000
 
+#define XREADER_NAME "x11hidd reader"
+
+/* Microseconds between two signals of the reader to the X11 task */
+#define XREADER_REST 4000
+
 #undef XSD
 #define XSD(cl) xsd
 
@@ -531,6 +536,35 @@ static BOOL x11task_keyrelease_post(struct x11_staticdata *xsd, struct KeyReleas
 
 /****************************************************************************************/
 
+/*
+ * AxRT: at the vertical blank alone the X11 task would see an event up to
+ * 20 ms after the user did something. This task waits for bytes from the X
+ * server and wakes the X11 task at once. It does not read them: Xlib may
+ * read them in any task that waits for a reply. While events keep coming
+ * it rests between two signals, so a fast mouse does not wake the X11 task
+ * for each step.
+ */
+static VOID x11reader_entry(struct x11_staticdata *xsd, struct Task *x11task)
+{
+    struct pollfd server = { ConnectionNumber(xsd->display), POLLIN, 0 };
+
+    for (;;)
+    {
+        int ready = CCALL(poll, &server, 1, 1000);
+
+        if (__atomic_load_n(&xsd->x11task_ended, __ATOMIC_ACQUIRE) ||
+            (ready > 0 && !(server.revents & POLLIN)))
+            break;
+        if (ready > 0)
+        {
+            Signal(x11task, SIGBREAKF_CTRL_E);
+            CCALL(usleep, XREADER_REST);
+        }
+    }
+}
+
+/****************************************************************************************/
+
 VOID x11task_entry(struct x11task_params *xtpparam)
 {
     ULONG notifysig;
@@ -578,6 +612,11 @@ VOID x11task_entry(struct x11task_params *xtpparam)
 
     AddIntServer(INTB_VERTB, &myint);
 
+    /* Without it the X11 task still sees the events at the vertical blank */
+    NewCreateTask(TASKTAG_PC, x11reader_entry, TASKTAG_NAME, XREADER_NAME,
+            TASKTAG_PRI, XTASK_PRIORITY, TASKTAG_ARG1, xsd,
+            TASKTAG_ARG2, FindTask(NULL), TAG_DONE);
+
     Signal(task_Parent, xtpparam->ok_signal);
 
     /* N.B : do not attempt to use xtpparam after this point! */
@@ -596,14 +635,27 @@ VOID x11task_entry(struct x11task_params *xtpparam)
 
         DB2(bug("[X11] %s: waiting for signals...\n", __PRETTY_FUNCTION__));
 
-        sigs = Wait(SIGBREAKF_CTRL_D | notifysig | task_SigKill| hostclipboardmask | hotkeymask);
+        sigs = Wait(SIGBREAKF_CTRL_D | SIGBREAKF_CTRL_E | notifysig | task_SigKill| hostclipboardmask | hotkeymask);
 
         DB2(bug("[X11] %s: signal %08x received\n", __PRETTY_FUNCTION__, sigs));
 
         if (sigs & task_SigKill)
         {
             D(bug("[X11] %s: kill signal received - exiting\n", __PRETTY_FUNCTION__));
+            __atomic_store_n(&xsd->x11task_ended, TRUE, __ATOMIC_RELEASE);
             break;
+        }
+
+        /* The bytes the reader saw may be a reply another task took */
+        if (sigs == SIGBREAKF_CTRL_E)
+        {
+            int events;
+
+            LOCK_X11
+            events = XCALL(XPending, xsd->display);
+            UNLOCK_X11
+            if (events == 0)
+                continue;
         }
 
         if (sigs & notifysig)

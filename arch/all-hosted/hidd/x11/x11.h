@@ -175,6 +175,7 @@ struct x11_staticdata
        on when some event occurs, for example MapNotify
     */
     struct MsgPort  	        *x11task_notify_port;
+    BOOL                        x11task_ended;  /* AxRT: tells the reader task */
     
     Display 	    	        *display;
     BOOL    	    	        local_display;

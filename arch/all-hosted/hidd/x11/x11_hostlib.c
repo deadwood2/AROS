@@ -180,13 +180,15 @@ static const char *libc_func_names[] = {
     "shmat",
     "shmdt",
 #endif
-    "raise"
+    "raise",
+    "poll",
+    "usleep"
 };
 
 #if USE_XSHM
-#define LIBC_NUM_FUNCS (6)
+#define LIBC_NUM_FUNCS (8)
 #else
-#define LIBC_NUM_FUNCS (1)
+#define LIBC_NUM_FUNCS (3)
 #endif
 
 #if !X11SOFTMOUSE

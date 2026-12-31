@@ -315,6 +315,7 @@ VOID int_closewindow(struct CloseWindowActionMsg *msg,
     if (was_active)
         IntuitionBase->ActiveWindow = NULL;
     if (msg->window == iihd->NewActWindow) iihd->NewActWindow = NULL;
+    if (msg->window == iihd->FocusWindow) iihd->FocusWindow = NULL;
 
     /* Remove msg->window from the parent/descendant chain and find next active msg->window
     **

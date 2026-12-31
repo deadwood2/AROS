@@ -102,7 +102,9 @@ static VOID int_activatewindow(struct ActivateWindowActionMsg *msg,
     /* On the Amiga ActivateWindow is delayed if there
        is an active gadget (altough this does not seem
        to be true for string gadgets). We just ignore
-       ActivateWindow in such a case. */
+       ActivateWindow in such a case, unless it is a gadget
+       of this window: the window then lost the activation
+       to another program and gets it back. */
 
     struct Window       *window = msg->window;
     ULONG                lock;
@@ -115,7 +117,8 @@ static VOID int_activatewindow(struct ActivateWindowActionMsg *msg,
 //    if (window->Flags & WFLG_TOOLBOX) return;
 
     if ((!iihdata->ActiveGadget) ||
-        (iihdata->ActiveGadget && ((iihdata->ActiveGadget->GadgetType & GTYP_SYSTYPEMASK) == GTYP_SDEPTH)))
+        (iihdata->ActiveGadget && ((iihdata->ActiveGadget->GadgetType & GTYP_SYSTYPEMASK) == GTYP_SDEPTH)) ||
+        (iihdata->GadgetInfo.gi_Window == window))
     {
 
         lock = LockIBase(0UL);

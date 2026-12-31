@@ -47,6 +47,7 @@ struct IIHData
     struct Task             *InputDeviceTask;
     struct Window           *MenuWindow; /* The window for which the menus are actually active (on screen) */
     struct Window           *NewActWindow;
+    struct Window           *FocusWindow; /* got the focus while a gadget of another window was active */
     struct IENewTablet      *ActEventTablet; /* not cacheable, valid when processing a single event */
 #ifdef PROPHACK
     struct Task             *PropTask;

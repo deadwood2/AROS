@@ -7,6 +7,7 @@
 
 #include <aros/config.h>
 #include <proto/hostlib.h>
+#include <poll.h>
 
 #if USE_XSHM
 #include <sys/shm.h>
@@ -156,6 +157,8 @@ struct libc_func {
     int (*shmdt) (const void *);
 #endif
     int (*raise) (int);
+    int (*poll) (struct pollfd *, nfds_t, int);
+    int (*usleep) (unsigned int);
 };
 
 struct xcursor_func {
